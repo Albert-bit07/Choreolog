@@ -87,7 +87,7 @@ For the narrated two-minute walkthrough and safe recording instructions, see [do
 
 ## Performance: evidence and limits
 
-A previously reported median commit-latency change was **45.5 ms → 17.1 ms**, a **62.4% reduction** when calculated as `(45.5−17.1)/45.5`. This is **historical author-reported information, not a newly reproduced measurement**. The checked repository sources did not establish a matching raw before/after dataset, hardware configuration, sync policy, sample count or exact comparative commit SHAs, so this README does not promote the figure as a verified benchmark result.
+[Three-node TCP measurements and raw samples](results/tcp/README.md) include client startup, sync settings, throughput and latency distributions. The older 45.5 → 17.1 ms comparison lacks paired raw data and build provenance.
 
 The repository does include [benchmark harnesses](cpp-runtime/benchmarks/bench_cluster.cpp) and [a runner](scripts/run_benchmarks.sh). Notably, `BM_CommandToCommitLatency` advances a *simulated network* and records **logical ticks**, not TCP round-trip milliseconds. Its result cannot independently substantiate the 45.5/17.1 ms claim. To establish a comparable result, archive raw runs for both commits, specify 3-node topology, workload, disk sync settings, machine/OS, warmup and samples, and verify state hashes and commit receipts after each run. See [benchmark notes](docs/project-overview.md#performance-evidence).
 
