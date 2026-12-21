@@ -1,5 +1,9 @@
 # Agent progress ledger
 
+**CL5 (December 2026).** Public evidence pointers are in the README, docs/recovery-evidence.md and results/tcp. Keep recruiting material separate. Drafts require CI and review before integration.
+
+**CL4 (December 2026, draft).** Protocol and demo now distinguish legacy fixed restart from transition elections. Run scripts/check_cluster_recovery.py with the binary directory. Index sequence 11, 27, 28. Two model term-only boundaries remain unmatched.
+
 **CL3 (December 2026, draft).** results/tcp/profile.md records three gaps, allocation counts, CPU controls and limits. Byte comparison and 300/300 local tests passed. Independent #83 addresses GCC scan flags rejected by clang-tidy. Historical job logs now verified (299 Linux, 299 Windows, 297 sanitizer), superseding the earlier access note.
 
 **CL2 (December 2026, draft).** #80 merged as c230ef8 with identical reviewed tree. Fixed-leader recovery passed five repeated local runs. See docs/recovery-evidence.md for coverage and simulation limits. Next measure codec allocations.

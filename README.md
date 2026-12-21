@@ -70,7 +70,13 @@ Windows PowerShell (using the documented Windows preset and Debug executables):
 python scripts/check_runtime_recovery.py --node build/windows-msvc/cpp-runtime/Debug/choreoos-node.exe --cli build/windows-msvc/cpp-runtime/Debug/choreoos-cli.exe --replay build/windows-msvc/cpp-runtime/Debug/choreoos-replay.exe
 ```
 
-The recovery script uses its own temporary directory, runs a real node, kills and restarts it, checks writer exclusion, original-operation retry receipts and storage compatibility, then cleans up. **It is a single-node process-recovery demonstration**, not proof of three-node failover. Its expected terminal success line begins `PASS: transition process writes/recovery`; a nonzero exit or traceback means failure. The three-node evidence is in [legacy cluster tests](cpp-runtime/tests/integration/cluster_test.cpp) and [transition cluster tests](cpp-runtime/tests/integration/transition_cluster_test.cpp). The Linux build, all 279 normal tests and the process-recovery checker were reproduced in the [2026-10-20 baseline](results/t1-a-baseline-20261020.md); Windows and management/.NET evidence is from CI.
+The commands above exercise single-node writer exclusion, retry receipts and cross-backend restart. For **three independent processes**, run the following after the Linux build.
+
+```bash
+python3 scripts/check_cluster_recovery.py build/linux-gcc/cpp-runtime
+```
+
+The demo kills a follower and commits 16 writes on the surviving pair. After catch-up it kills and restarts the fixed leader, checks every original receipt, and verifies a fresh write against all three state hashes. See the [failure matrix](docs/recovery-evidence.md), [backend walkthrough](docs/protocol.md#two-paths-through-a-node) and [catch-up measurements](results/tcp/profile.md). Automatic replacement of the leader requires election mode.
 
 For the narrated two-minute walkthrough and safe recording instructions, see [docs/demo.md](docs/demo.md).
 

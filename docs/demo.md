@@ -1,5 +1,18 @@
 # 60–120 second Choreo Log demonstration
 
+## Three-node terminal run
+
+With a test-enabled Linux preset build, run `python3 scripts/check_cluster_recovery.py build/linux-gcc/cpp-runtime`. On Windows use `python scripts/check_cluster_recovery.py build/windows-msvc/cpp-runtime/Debug`.
+
+1. At index 11, point out that n2 is killed. The remaining two members form a majority.
+2. At 27, all three agree again. The script waited for the restarted follower. The printed time includes startup and polling.
+3. When n0 dies there is no elected replacement in this configuration. The same leader reopens its directory. All 27 retries must return their original indexes without changing the state hash.
+4. At 28, a new operation has reached all nodes. Show the exit status. A traceback means the demonstration failed.
+
+The [failure matrix](recovery-evidence.md) separates this demo from election, partition and snapshot tests.
+
+## Single-node compatibility run
+
 This recording plan uses the **existing real-process recovery checker**, not a synthetic transcript. It demonstrates a transition-backend node surviving a forced process termination, keeping its durable operation receipt, excluding competing store writers and reopening the same storage. A three-node majority/follower catch-up demo requires a separate verified orchestration and is covered by [cluster tests](../cpp-runtime/tests/integration/cluster_test.cpp) and [transition cluster tests](../cpp-runtime/tests/integration/transition_cluster_test.cpp); do not narrate this script as a three-node demonstration.
 
 ## Prepare
