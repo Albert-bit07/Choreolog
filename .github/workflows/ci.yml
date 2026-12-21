@@ -296,7 +296,9 @@ jobs:
       - name: Configure ASan and UBSan
         shell: bash
         run: |
+          # No C++ modules here. GCC scan flags in compile_commands break clang-tidy-18.
           cmake -S . -B build/api-audit -G Ninja \
+            -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DCHOREOOS_ENABLE_SANITIZERS=ON \
