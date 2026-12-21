@@ -18,7 +18,12 @@ public sealed class ChoreoManagementConnection : IDisposable
             throw new ArgumentOutOfRangeException(nameof(port));
         }
 
-        _channel = GrpcChannel.ForAddress($"http://127.0.0.1:{port}");
+        _channel = GrpcChannel.ForAddress($"http://127.0.0.1:{port}", new GrpcChannelOptions
+        {
+            // Local gRPC has no HTTP session. Never route loopback traffic via a system proxy.
+            HttpHandler = new SocketsHttpHandler { UseCookies = false, UseProxy = false },
+            DisposeHttpClient = true
+        });
         Client = new ChoreoManagement.ChoreoManagementClient(_channel);
     }
 

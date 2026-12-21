@@ -1,0 +1,16 @@
+{"engine": "transition", "elapsed_ms": 811.9, "event": "leader", "ok": true, "id": "n0", "role": "leader", "term": 2, "commit": 0, "hash": "f4de3efaa19833ee"}
+{"engine": "transition", "elapsed_ms": 828.47, "event": "committed", "node": 0, "operation": 0, "index": 2, "hash": "2ce337dc866a1d48"}
+{"engine": "transition", "elapsed_ms": 844.13, "event": "committed", "node": 0, "operation": 1, "index": 3, "hash": "36d556797f637d94"}
+{"engine": "transition", "elapsed_ms": 1010.6, "event": "killed", "node": 0}
+{"engine": "transition", "elapsed_ms": 1927.06, "event": "reelected", "observed_ms": 917.36, "ok": true, "id": "n1", "role": "leader", "term": 3, "commit": 4, "hash": "4da7fde479d0ac30"}
+{"engine": "transition", "elapsed_ms": 1951.11, "event": "committed", "node": 1, "operation": 2, "index": 5, "hash": "ed203a9a195b4a50"}
+{"engine": "transition", "elapsed_ms": 1951.3, "event": "resumed", "since_kill_ms": 941.63}
+{"engine": "transition", "elapsed_ms": 2027.58, "event": "rejoined", "ok": true, "id": "n1", "role": "leader", "term": 3, "commit": 5, "hash": "ed203a9a195b4a50"}
+{"engine": "transition", "elapsed_ms": 2027.75, "event": "isolated", "node": 1}
+{"engine": "transition", "elapsed_ms": 2854.07, "event": "committed", "node": 0, "operation": 3, "index": 7, "hash": "28b77a987cb9301a"}
+{"engine": "transition", "elapsed_ms": 2865.55, "event": "healed", "minority_index": 5}
+{"engine": "transition", "elapsed_ms": 3163.25, "event": "duplicate", "node": 0, "operation": 0, "index": 2, "hash": "28b77a987cb9301a"}
+{"engine": "transition", "elapsed_ms": 3178.35, "event": "duplicate", "node": 0, "operation": 1, "index": 3, "hash": "28b77a987cb9301a"}
+{"engine": "transition", "elapsed_ms": 3201.78, "event": "duplicate", "node": 0, "operation": 2, "index": 5, "hash": "28b77a987cb9301a"}
+{"engine": "transition", "elapsed_ms": 3228.3, "event": "duplicate", "node": 0, "operation": 3, "index": 7, "hash": "28b77a987cb9301a"}
+{"engine": "transition", "elapsed_ms": 3265.73, "event": "converged", "ok": true, "id": "n0", "role": "leader", "term": 4, "commit": 7, "hash": "28b77a987cb9301a"}
