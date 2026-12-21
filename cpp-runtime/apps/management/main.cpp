@@ -86,14 +86,48 @@ class ManagementService final : public ChoreoManagement::Service {
     return Status::OK;
   }
 
-  Status GetState(grpc::ServerContext*, const GetStateRequest* request,
-                  GetStateResponse* response) override {
-    auto status = fetch_status();
-    if (!status) {
-      return {StatusCode::UNAVAILABLE, status.error().message()};
+  Status check_read(grpc::ServerContext* ctx, ReadConsistency consistency,
+                    std::uint64_t& floor) const {
+    if (consistency == LOCAL) return Status::OK;
+    if (consistency == LEADER_LOCAL) {
+      auto status = fetch_status();
+      if (!status) return {StatusCode::UNAVAILABLE, status.error().message()};
+      if (status.value().role == "leader") return Status::OK;
+      ctx->AddTrailingMetadata("choreoos-error-code", "NotLeader");
+      return {StatusCode::FAILED_PRECONDITION,
+              "not leader; leader hint: " + status.value().leader_id};
     }
+    if (consistency != LINEARIZABLE) return {StatusCode::INVALID_ARGUMENT, "unknown consistency"};
+    choreoos::protocol::ManagementQuery barrier;
+    barrier.operation = "quorum_read";
+    auto round = fetch_management(barrier);
+    if (!round) return {StatusCode::UNAVAILABLE, round.error().message()};
+    const auto& error = round.value().error_code;
+    if (!error.empty()) {
+      ctx->AddTrailingMetadata("choreoos-error-code", error);
+      auto code = StatusCode::UNAVAILABLE;
+      if (error == "Busy") code = StatusCode::RESOURCE_EXHAUSTED;
+      if (error == "NotLeader") code = StatusCode::FAILED_PRECONDITION;
+      if (error == "UnsupportedOperation") code = StatusCode::UNIMPLEMENTED;
+      return {code, round.value().error_message};
+    }
+    floor = round.value().snapshot_index;
+    if (floor == 0 || round.value().snapshot_state_hash.empty())
+      return {StatusCode::UNAVAILABLE, "missing quorum receipt"};
+    return Status::OK;
+  }
+
+  Status GetState(grpc::ServerContext* ctx, const GetStateRequest* request,
+                  GetStateResponse* response) override {
+    std::uint64_t floor = 0;
+    auto gate = check_read(ctx, request->consistency(), floor);
+    if (!gate.ok()) return gate;
+    auto status = fetch_status();
+    if (!status) return {StatusCode::UNAVAILABLE, status.error().message()};
+    if (status.value().commit_index < floor)
+      return {StatusCode::UNAVAILABLE, "read prefix unavailable"};
     const bool leader = status.value().role == "leader";
-    if (request->require_leader() && !leader) {
+    if ((request->require_leader() || request->consistency() != LOCAL) && !leader) {
       return {StatusCode::FAILED_PRECONDITION,
               "not leader; last known leader: " + status.value().leader_id};
     }
@@ -111,6 +145,7 @@ class ManagementService final : public ChoreoManagement::Service {
     // A leader read is authoritative for the local applied state, but not
     // guaranteed linearizable without a quorum/read barrier.
     response->set_authoritative(leader);
+    response->set_served_consistency(request->consistency());
     return Status::OK;
   }
 
@@ -131,11 +166,14 @@ class ManagementService final : public ChoreoManagement::Service {
     return Status::OK;
   }
 
-  Status ListEvents(grpc::ServerContext*, const ListEventsRequest* request,
+  Status ListEvents(grpc::ServerContext* ctx, const ListEventsRequest* request,
                     ListEventsResponse* response) override {
     if (request->page_size() > 128) {
       return {StatusCode::INVALID_ARGUMENT, "page_size must be at most 128"};
     }
+    std::uint64_t floor = 0;
+    auto gate = check_read(ctx, request->consistency(), floor);
+    if (!gate.ok()) return gate;
     choreoos::protocol::ManagementQuery query;
     query.operation = "events";
     query.after_index = request->after_index();
@@ -149,6 +187,10 @@ class ManagementService final : public ChoreoManagement::Service {
                                                                : StatusCode::FAILED_PRECONDITION;
       return {code, body.value().error_message};
     }
+    if (body.value().snapshot_index < floor)
+      return {StatusCode::UNAVAILABLE, "event prefix unavailable"};
+    response->set_served_consistency(request->consistency());
+    response->set_applied_index(body.value().snapshot_index);
     for (const auto& canonical : body.value().events) {
       auto parsed = choreoos::state::parse_event(canonical);
       if (!parsed) {

@@ -13,6 +13,8 @@ class RuntimeReplica {
   static state::Result<RuntimeReplica> open(ReplicaConfig config, bool transition_core);
   void set_sender(Replica::Sender sender);
   void set_commit_hook(std::function<void()> hook);
+  // Only the transition backend implements fresh quorum rounds.
+  CoreReplica* transition() { return std::get_if<CoreReplica>(&replica_); }
   void heartbeat();
   void handle(const protocol::Frame& frame, const std::string& peer);
   state::Result<EnqueueResult> enqueue(const state::Command& command);

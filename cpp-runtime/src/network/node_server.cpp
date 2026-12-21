@@ -122,6 +122,7 @@ struct NodeServer::Impl {
   boost::asio::steady_timer heartbeat;
   boost::asio::steady_timer reconnect;
   std::uint16_t bound_port = 0;
+  raft::RequestId read_sequence = 0;
   TransportMetrics transport_metrics;
   std::shared_ptr<QueueBudget> queue_budget = std::make_shared<QueueBudget>();
   std::vector<std::shared_ptr<Session>> sessions;
@@ -743,6 +744,62 @@ void NodeServer::Impl::on_management(const std::shared_ptr<Session>& session,
   } else if (!request) {
     reply.error_code = "ProtocolError";
     reply.error_message = request.error().message();
+  } else if (request.value().operation == "quorum_read") {
+    auto* core = replica.transition();
+    if (!core) {
+      reply.error_code = "UnsupportedOperation";
+      reply.error_message = "quorum reads require transition consensus";
+    } else {
+      const auto context = ++read_sequence;
+      auto timer = std::make_shared<boost::asio::steady_timer>(io);
+      timer->expires_after(std::chrono::milliseconds(1800));
+      timer->async_wait(
+          boost::asio::bind_executor(strand, [core, context](const boost::system::error_code& ec) {
+            if (!ec) core->cancel_read(context);
+          }));
+      core->begin_read(context, [this, timer, weak = std::weak_ptr<Session>(session),
+                                 id = frame.correlation](raft::ReadResult result) {
+        timer->cancel();
+        auto client = weak.lock();
+        if (!client) return;
+        protocol::ManagementReply answer;
+        const auto status = replica.status();
+        switch (result.status) {
+          case raft::ReadStatus::Ready:
+            if (status.role != "leader" || status.term != result.term ||
+                status.commit_index < result.index) {
+              answer.error_code = "Unavailable";
+            } else {
+              // Bind the subsequent local query to this applied prefix.
+              answer.snapshot_index = status.commit_index;
+              answer.snapshot_state_hash = status.state_hash;
+            }
+            break;
+          case raft::ReadStatus::NotLeader:
+            answer.error_code = "NotLeader";
+            break;
+          case raft::ReadStatus::Busy:
+            answer.error_code = "Busy";
+            break;
+          case raft::ReadStatus::NotReady:
+            answer.error_code = "NotReady";
+            break;
+          default:
+            answer.error_code = "Unavailable";
+            break;
+        }
+        if (!answer.error_code.empty())
+          answer.error_message = answer.error_code + "; leader hint: " + status.leader_id;
+        auto bytes = protocol::encode(answer);
+        if (!bytes) return;
+        protocol::Frame response;
+        response.type = protocol::MessageType::ManagementReply;
+        response.correlation = id;
+        response.payload = std::move(bytes.value());
+        client->send_frame(std::move(response));
+      });
+      return;
+    }
   } else if (request.value().operation == "state") {
     const auto& hash = replica.committed_state_hash();
     const auto& query = request.value();
@@ -774,6 +831,7 @@ void NodeServer::Impl::on_management(const std::shared_ptr<Session>& session,
   } else if (request.value().operation == "events") {
     const auto& log = replica.store().log_events();
     const auto committed = replica.store().commit_index().value();
+    reply.snapshot_index = committed;
     const auto after = request.value().after_index;
     const auto first = replica.store().log_first_index();
     const auto limit = request.value().page_size == 0 ? 64u : request.value().page_size;

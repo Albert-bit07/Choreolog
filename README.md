@@ -101,7 +101,7 @@ The repository does include [benchmark harnesses](cpp-runtime/benchmarks/bench_c
 
 - **Implemented:** deterministic event state machine, WAL/snapshot storage, static-membership replication and election modes, selectable integrated transition runtime, optional peer TLS, loopback management gateway (optional build), recovery and cluster integration tests.
 - **Tested in scoped scenarios:** majority commitment, committed-prefix protection, restart/catch-up and snapshot transfer, durable retry behavior, and authenticated peer scenarios. Tests are not exhaustive consensus proofs.
-- **Not claimed:** Byzantine security, dynamic membership, unrestricted availability, exactly-once external effects, formal model-to-C++ refinement or linearizable public reads. A transition-core quorum-read primitive exists but is **not exposed as a linearizable management read API**.
+- **Not claimed:** Byzantine security, dynamic membership, unrestricted availability, exactly-once external effects, or formal model-to-C++ refinement. The transition gateway supports [explicit quorum reads](docs/raft-read-barriers.md). Local reads remain the default.
 - **Planned:** Avalonia dashboard, Temporal workflow worker, further read integration and snapshot-aware formal correspondence.
 
 See [engineering overview](docs/project-overview.md), [source-level documentation index](docs/README.md), and [project plan](PLAN.md) for additional context.

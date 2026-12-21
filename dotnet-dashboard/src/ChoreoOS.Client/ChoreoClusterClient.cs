@@ -139,6 +139,44 @@ public sealed class ChoreoClusterClient : IDisposable
             "retry the exact same command with the same operation ID.");
     }
 
+    /// <summary>Try each configured gateway without silently accepting a weaker read.</summary>
+    public async Task<GetStateResponse> ReadQuorumAsync(
+        TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < timeout)
+        {
+            foreach (var connection in _connections)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var left = timeout - watch.Elapsed;
+                if (left <= TimeSpan.Zero) break;
+                try
+                {
+                    var response = await connection.Client.GetStateAsync(
+                        new GetStateRequest { Consistency = ReadConsistency.Linearizable },
+                        deadline: DateTime.UtcNow + (left < TimeSpan.FromSeconds(3)
+                            ? left : TimeSpan.FromSeconds(3)), cancellationToken: cancellationToken);
+                    if (response.ServedConsistency != ReadConsistency.Linearizable)
+                        throw new InvalidOperationException("Gateway lacks quorum read confirmation");
+                    return response;
+                }
+                catch (RpcException error) when (IsTransient(error.StatusCode) || IsLeaderRedirect(error) ||
+                    (error.StatusCode == StatusCode.ResourceExhausted &&
+                     error.Trailers.Any(t => t.Key == "choreoos-error-code" && t.Value == "Busy")))
+                {
+                    // Retry the read with a fresh barrier.
+                }
+            }
+            var remaining = timeout - watch.Elapsed;
+            if (remaining > TimeSpan.Zero)
+                await Task.Delay(remaining < TimeSpan.FromMilliseconds(100)
+                    ? remaining : TimeSpan.FromMilliseconds(100), cancellationToken);
+        }
+        throw new TimeoutException("No quorum-confirmed state before deadline");
+    }
+
     private static bool IsTransient(StatusCode status) =>
         status is StatusCode.Unavailable or StatusCode.DeadlineExceeded;
 

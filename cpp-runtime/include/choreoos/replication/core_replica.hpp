@@ -17,6 +17,8 @@ class CoreReplica {
   using Sender = Replica::Sender;
   void set_sender(Sender sender) { sender_ = std::move(sender); }
   void set_commit_hook(std::function<void()> hook) { commit_hook_ = std::move(hook); }
+  void begin_read(raft::RequestId context, std::function<void(raft::ReadResult)> done);
+  void cancel_read(raft::RequestId context);
   void heartbeat();
   void handle(const protocol::Frame& frame, const std::string& transport_peer);
   state::Result<EnqueueResult> enqueue(const state::Command& command);
@@ -68,6 +70,8 @@ class CoreReplica {
   raft::RuntimeHost host_;
   std::string leader_id_;
   Sender sender_;
+  raft::RequestId read_context_ = 0;
+  std::function<void(raft::ReadResult)> read_done_;
   std::function<void()> commit_hook_;
   ConsensusMetrics metrics_;
   std::uint64_t rng_ = 1;

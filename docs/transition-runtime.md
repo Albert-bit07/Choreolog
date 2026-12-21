@@ -31,9 +31,7 @@ change, and runtime integration does not establish formal verification.
 Node startup and the `ready` file name the selected backend. The recovery
 management reply includes `consensus_engine` and a bounded `halt_reason`.
 A ready process still needs to hear a leader or win an election before serving
-writes. Status/state queries remain local observations, not quorum read barriers.
-The [core read-barrier primitive](raft-read-barriers.md) is available to the
-storage host; public management API integration remains a separate step.
+writes. Status and default state queries are local. See [opt-in quorum reads](raft-read-barriers.md).
 
 ## Durable/application mapping
 
@@ -158,6 +156,6 @@ client failover/retry checks against both backends.
 The v1 trace serializer/checker and TLA+ models still have no snapshot transition
 mapping. New snapshot inputs are explicitly refused by v1 trace serialization,
 even if they have no effects. Snapshot-aware formal modeling/refinement,
-linearizable reads, dynamic membership, Byzantine defense, certificate lifecycle
+dynamic membership, Byzantine defense, certificate lifecycle
 and a durable receipt retention policy remain separate work. Passing these
 integration tests does not prove production consensus safety under every schedule.
