@@ -178,3 +178,11 @@ add_test(
           "${PROJECT_SOURCE_DIR}/formal/raft/ReachDualPersistenceAlternativeQuorum.cfg"
 )
 set_tests_properties(tlc-dual-fault-split-fsync-relation-tests PROPERTIES TIMEOUT 120)
+
+add_test(
+  NAME fixed-leader-cluster-process-recovery
+  COMMAND "${Python3_EXECUTABLE}"
+          "${PROJECT_SOURCE_DIR}/scripts/check_cluster_recovery.py"
+          "$<TARGET_FILE_DIR:choreoos-node>"
+)
+set_tests_properties(fixed-leader-cluster-process-recovery PROPERTIES TIMEOUT 120)
