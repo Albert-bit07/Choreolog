@@ -1,0 +1,7 @@
+create committed {'ok': True, 'id': 'n1', 'role': 'leader', 'term': 2, 'commit': 2, 'hash': '2ce337dc866a1d48'}
+new leader {'ok': True, 'id': 'n2', 'role': 'leader', 'term': 3, 'commit': 3, 'hash': 'f45240beaac54626'}
+deploy [{'Attempt': 1, 'Duplicate': False, 'Hash': '2ce337dc866a1d48', 'Index': 2, 'OperationId': 'init'}, {'Attempt': 2, 'Duplicate': True, 'Hash': 'c6707f3476e37417', 'Index': 4, 'OperationId': 'add'}]
+RehearsalWorkflow [{'Attempt': 1, 'Duplicate': True, 'Hash': 'c6707f3476e37417', 'Index': 2, 'OperationId': 'init'}, {'Attempt': 1, 'Duplicate': True, 'Hash': 'c6707f3476e37417', 'Index': 4, 'OperationId': 'add'}]
+PerformanceWorkflow [{'Attempt': 1, 'Duplicate': True, 'Hash': 'c6707f3476e37417', 'Index': 2, 'OperationId': 'init'}, {'Attempt': 1, 'Duplicate': True, 'Hash': 'c6707f3476e37417', 'Index': 4, 'OperationId': 'add'}]
+verify [{'Attempt': 1, 'Duplicate': False, 'Hash': 'c6707f3476e37417', 'Index': 4, 'OperationId': 'quorum'}]
+PASS {'ok': True, 'id': 'n2', 'role': 'leader', 'term': 3, 'commit': 4, 'hash': 'c6707f3476e37417'}
