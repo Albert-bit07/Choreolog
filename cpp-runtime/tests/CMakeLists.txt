@@ -186,3 +186,12 @@ add_test(
           "$<TARGET_FILE_DIR:choreoos-node>"
 )
 set_tests_properties(fixed-leader-cluster-process-recovery PROPERTIES TIMEOUT 120)
+
+foreach(engine IN ITEMS legacy transition)
+  add_test(
+    NAME process-election-${engine}
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/demo/elections.py"
+            "$<TARGET_FILE_DIR:choreoos-node>" "${engine}"
+  )
+  set_tests_properties(process-election-${engine} PROPERTIES TIMEOUT 150)
+endforeach()

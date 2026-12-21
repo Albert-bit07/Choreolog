@@ -1,5 +1,25 @@
 # Agent progress ledger
 
+## Verified main · 2026-12-21
+
+Main at 5dacc9b2f187b7d846433037730d59aa039ffde6 contains the approved polishing work. Each merge tree matched the reviewed head. All five jobs passed after every merge. Earlier draft and CI access notes below are historical.
+
+|PR|Reviewed head|Main|Post-merge CI|Linux / Windows / sanitizer|
+|---|---|---|---|---|
+|#81|6b94de1|a72ba75|[50857600406](https://github.com/Albert-bit07/Choreolog/actions/runs/50857600406)|299 / 299 / 297|
+|#82|2b9892f|6cb62b1|[50862806714](https://github.com/Albert-bit07/Choreolog/actions/runs/50862806714)|300 / 300 / 298|
+|#84|db171f9|d8f5e7e|[50863972083](https://github.com/Albert-bit07/Choreolog/actions/runs/50863972083)|300 / 300 / 298|
+|#85|180873b|5dacc9b|[50865380212](https://github.com/Albert-bit07/Choreolog/actions/runs/50865380212)|300 / 300 / 298|
+
+The product roadmap is active. The default remains legacy. The split term/vote fsync witness and combined C++ metadata write still have two unmatched boundaries. No unrestricted refinement claim.
+
+**TESTED locally · product/elections** (source commits a8c29c7, 2c5a027). Real process leader loss, TCP relay isolation, rejoin and four receipt replays passed four times per backend on macOS Release. See results/demo. The loopback .NET transport now disables cookies and proxying. Both gRPC cluster smokes passed. No 1,000-seed parity soak, full migration gate, independent failure-detection timestamp or physical power-loss evidence. Hosted verification and integration tracked separately.
+
+**Next three actions**
+1. Verify exact-head Ubuntu, Windows, sanitizer, management and formatting checks before considering integration.
+2. Exercise public quorum reads through a partition and verify histories.
+3. Validate management roles and explicitly isolate development fault controls.
+
 **CL5 (December 2026).** Public evidence pointers are in the README, docs/recovery-evidence.md and results/tcp. Keep recruiting material separate. Drafts require CI and review before integration.
 
 **CL4 (December 2026, draft).** Protocol and demo now distinguish legacy fixed restart from transition elections. Run scripts/check_cluster_recovery.py with the binary directory. Index sequence 11, 27, 28. Two model term-only boundaries remain unmatched.
