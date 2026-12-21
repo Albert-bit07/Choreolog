@@ -11,7 +11,7 @@ import tempfile
 import time
 
 
-def run(binary, count, gap):
+def run(binary, count, gap, recovery=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         processes = {}
@@ -86,6 +86,8 @@ def run(binary, count, gap):
             converge(11, digest)
             if gap:
                 kill(2)
+                if recovery:
+                    print(f"Killed n2 at 11. Committing {count} writes on n0 and n1.", flush=True)
             samples = []
             start = time.perf_counter_ns()
             for k in range(11, 11 + count):
@@ -101,6 +103,22 @@ def run(binary, count, gap):
                 launch(2)
                 converge(index, digest)
                 restart = (time.perf_counter_ns() - t) / 1e6
+            if recovery:
+                print(f"All nodes committed {index} hash={digest}", flush=True)
+                kill(0)
+                print("Killed fixed leader. Restarting from its original data directory.", flush=True)
+                launch(0)
+                converge(index, digest)
+                for k in range(index):
+                    receipt = write(k)
+                    if receipt != f"duplicate index={k+1} hash={digest}":
+                        raise RuntimeError(receipt)
+                converge(index, digest)
+                print(f"Recovered all {index} original receipts, unchanged hash={digest}", flush=True)
+                digest = commit(index)
+                index += 1
+                converge(index, digest)
+                print(f"Fresh majority write converged at {index} hash={digest}", flush=True)
             ordered = sorted(samples)
             return dict(gap=count if gap else 0, index=index, hash=digest,
                         latency_ms=samples, writes_s=count * 1e9 / elapsed,
