@@ -132,8 +132,9 @@ Result<std::string> encode(const AppendEntries& message) {
   write_bytes(out, 2, message.leader_id);
   write_uint(out, 3, message.prev_log_index);
   write_uint(out, 4, message.prev_log_term);
+  std::string record;
   for (const auto& event : message.entries) {
-    std::string record;
+    record.clear();  // Reuse nested message capacity across the batch.
     write_bytes(record, 1, choreoos::state::canonical_event(event));
     write_bytes(out, 5, record);
   }

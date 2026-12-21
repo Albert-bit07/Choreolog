@@ -1,5 +1,7 @@
 # Agent progress ledger
 
+**CL3 (December 2026, draft).** results/tcp/profile.md records three gaps, allocation counts, CPU controls and limits. Byte comparison and 300/300 local tests passed. Independent #83 addresses GCC scan flags rejected by clang-tidy. Historical job logs now verified (299 Linux, 299 Windows, 297 sanitizer), superseding the earlier access note.
+
 **CL2 (December 2026, draft).** #80 merged as c230ef8 with identical reviewed tree. Fixed-leader recovery passed five repeated local runs. See docs/recovery-evidence.md for coverage and simulation limits. Next measure codec allocations.
 
 **CL1 (December 2026, draft).** Main 6c52c23 and #80 605a4c9 have identical runtime sources. Local Release #80 passed 299/299 including 13 new negative mutations. Hosted run 40951501007 reports five successful jobs, historical counts inaccessible. Earlier handoffs below are historical. See results/tcp for three fresh clusters and limitations. Next verify process recovery.
