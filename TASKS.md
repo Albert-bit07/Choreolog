@@ -1,4 +1,6 @@
 
+
+> December 2026. This is a planning record. For implemented behavior see [runtime paths](docs/protocol.md#two-paths-through-a-node), [recovery checks](docs/recovery-evidence.md) and [process measurements](results/tcp/README.md). Historical checklist entries retain their original scope.
 This checklist implements `PLAN.md` in correctness-first order. Finish each exit criterion before beginning the next milestone. Record randomized seeds and retain raw benchmark data.
 
 ## Milestone 0 — Replace the obsolete scaffold

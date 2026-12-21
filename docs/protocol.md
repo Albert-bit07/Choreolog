@@ -40,7 +40,13 @@ When a follower is behind the leader's compacted log, the leader sends its snaps
 Votes are granted only when `elections` is enabled in the node config.
 Election attempts durably record the new term and self-vote before RequestVote messages are sent. A follower checks the candidate's last log term and index and persists a granted vote before replying. On leadership, the current production `Replica` appends a no-op entry in its new term. Commit advancement counts a majority only for entries from the current term; prior-term entries may become committed indirectly through a later current-term entry.
 
-The C++ runtime in `cpp-runtime/src/replication/replica.cpp` currently owns election decisions, disk operations and send effects. PR #10's standalone `choreoos::raft::step` is **experimental** and is not called by the production TCP node. Formal model checking applies to scoped TLA+ configurations, not to the deployed C++ implementation; see [verification status](raft-verification.md).
+### Two paths through a node
+
+The TCP server serializes callbacks on an Asio strand. The default legacy path uses [Replica](../cpp-runtime/src/replication/replica.cpp) for storage, replication and optional elections. The [transition configuration](../configs/transition/node1.yaml) enables elections and selects [RuntimeHost](../cpp-runtime/src/raft/runtime_host.cpp). It passes inputs to the pure step function, executes persistence through the [FileEngine adapter](../cpp-runtime/src/raft/file_engine_adapter.cpp), then returns a matching completion or failure to the core. A staged vote grant cannot be sent merely because an in-memory decision exists.
+
+Both paths assume a configured group. There is no joint-consensus membership change here. Fixed leadership does not replace a failed leader. The transition core sends one entry per append for unambiguous acknowledgments. Legacy can send bounded batches. The existence of a core quorum-read primitive does not make a status query linearizable.
+
+The [bounded witness comparison](raft-split-fsync-simulation-obligations.md) tracks a particular candidate, log freshness and correlated grant. TLC exposes a durable new term before a second vote fsync. The compiled schedule writes combined metadata. Equal eventual replies cannot explain a crash in the intermediate model state. Two term-only boundaries remain unmatched. See [test evidence](recovery-evidence.md) for which properties were exercised at each layer.
 
 The TCP peer-config gate is not cryptographic peer authentication. Do not assume the protocol resists spoofing or Byzantine participants.
 

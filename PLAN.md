@@ -1,5 +1,7 @@
 # ChoreoOS — Project Plan
 
+> December 2026. This is a planning record. For implemented behavior see [runtime paths](docs/protocol.md#two-paths-through-a-node), [recovery checks](docs/recovery-evidence.md) and [process measurements](results/tcp/README.md). Historical checklist entries retain their original scope.
+
 ## 1. Mission
 
 ChoreoOS is a distributed runtime for live-performance systems. Dance is the concrete domain; the engineering focus is deterministic state machines, event sourcing, durable storage, replication, leader election, concurrency, networking, recovery, correctness testing, and measured performance.
