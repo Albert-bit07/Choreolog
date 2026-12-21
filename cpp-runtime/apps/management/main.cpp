@@ -3,9 +3,14 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -24,12 +29,55 @@ using namespace choreoos::management::v1;
 using choreoos::protocol::Frame;
 using choreoos::protocol::MessageType;
 
+enum class Access { Inspect, Submit, Fault };
+
+std::string read_pem(const std::filesystem::path& path) {
+  std::ifstream input(path);
+  if (!input) throw std::runtime_error("cannot open credential: " + path.filename().string());
+  std::string pem{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+  if (pem.empty() || input.bad()) throw std::runtime_error("invalid credential file");
+  return pem;
+}
+
+std::shared_ptr<grpc::ServerCredentials> credentials(const char* directory) {
+  if (!directory) return grpc::InsecureServerCredentials();
+  if (!*directory) throw std::runtime_error("empty CHOREO_MANAGEMENT_TLS_DIR");
+  const std::filesystem::path root(directory);
+  grpc::SslServerCredentialsOptions options;
+  options.pem_root_certs = read_pem(root / "clients-ca.pem");
+  options.pem_key_cert_pairs.push_back(
+      {read_pem(root / "server.key"), read_pem(root / "server.pem")});
+  options.client_certificate_request = GRPC_SSL_REQUEST_AND_REQUIRE_CLIENT_CERTIFICATE_AND_VERIFY;
+  return grpc::SslServerCredentials(options);
+}
+
 class ManagementService final : public ChoreoManagement::Service {
  public:
-  explicit ManagementService(std::uint16_t port) : port_(port) {}
+  ManagementService(std::uint16_t port, bool authenticated)
+      : port_(port), authenticated_(authenticated) {}
+
+  Status authorize(grpc::ServerContext* ctx, Access access) const {
+    if (!authenticated_) {
+      if (access == Access::Fault)
+        return {StatusCode::PERMISSION_DENIED, "faults require operator mTLS"};
+      return Status::OK;  // Compatibility mode for a trusted local workstation.
+    }
+    const auto auth = ctx->auth_context();
+    if (!auth || !auth->IsPeerAuthenticated())
+      return {StatusCode::UNAUTHENTICATED, "client certificate required"};
+    const auto names = auth->FindPropertyValues("x509_subject_alternative_name");
+    if (names.size() != 1) return {StatusCode::PERMISSION_DENIED, "expected one role identity"};
+    const std::string_view name(names[0].data(), names[0].size());
+    if (name == "operator.choreolog.test" ||
+        (name == "writer.choreolog.test" && access != Access::Fault) ||
+        (name == "reader.choreolog.test" && access == Access::Inspect))
+      return Status::OK;
+    return {StatusCode::PERMISSION_DENIED, "role does not allow requested operation"};
+  }
 
   Status SubmitCommand(grpc::ServerContext* context, const SubmitCommandRequest* request,
                        SubmitCommandResponse* response) override {
+    if (auto check = authorize(context, Access::Submit); !check.ok()) return check;
     auto command = choreoos::protocol::parse_command(request->canonical_command());
     if (!command || request->operation_id().empty() ||
         command.value().id.value() != request->operation_id()) {
@@ -119,6 +167,7 @@ class ManagementService final : public ChoreoManagement::Service {
 
   Status GetState(grpc::ServerContext* ctx, const GetStateRequest* request,
                   GetStateResponse* response) override {
+    if (auto check = authorize(ctx, Access::Inspect); !check.ok()) return check;
     std::uint64_t floor = 0;
     auto gate = check_read(ctx, request->consistency(), floor);
     if (!gate.ok()) return gate;
@@ -149,8 +198,9 @@ class ManagementService final : public ChoreoManagement::Service {
     return Status::OK;
   }
 
-  Status GetNodeStatus(grpc::ServerContext*, const GetNodeStatusRequest*,
+  Status GetNodeStatus(grpc::ServerContext* ctx, const GetNodeStatusRequest*,
                        NodeStatus* response) override {
+    if (auto check = authorize(ctx, Access::Inspect); !check.ok()) return check;
     auto status = fetch_status();
     if (!status) {
       return {StatusCode::UNAVAILABLE, status.error().message()};
@@ -168,6 +218,7 @@ class ManagementService final : public ChoreoManagement::Service {
 
   Status ListEvents(grpc::ServerContext* ctx, const ListEventsRequest* request,
                     ListEventsResponse* response) override {
+    if (auto check = authorize(ctx, Access::Inspect); !check.ok()) return check;
     if (request->page_size() > 128) {
       return {StatusCode::INVALID_ARGUMENT, "page_size must be at most 128"};
     }
@@ -205,8 +256,9 @@ class ManagementService final : public ChoreoManagement::Service {
     return Status::OK;
   }
 
-  Status GetMetrics(grpc::ServerContext*, const GetMetricsRequest*,
+  Status GetMetrics(grpc::ServerContext* ctx, const GetMetricsRequest*,
                     MetricsResponse* response) override {
+    if (auto check = authorize(ctx, Access::Inspect); !check.ok()) return check;
     choreoos::protocol::ManagementQuery query;
     query.operation = "metrics";
     auto body = fetch_management(query);
@@ -229,8 +281,9 @@ class ManagementService final : public ChoreoManagement::Service {
     return Status::OK;
   }
 
-  Status GetRecoveryStatus(grpc::ServerContext*, const GetRecoveryStatusRequest*,
+  Status GetRecoveryStatus(grpc::ServerContext* ctx, const GetRecoveryStatusRequest*,
                            RecoveryStatus* response) override {
+    if (auto check = authorize(ctx, Access::Inspect); !check.ok()) return check;
     choreoos::protocol::ManagementQuery query;
     query.operation = "recovery";
     auto body = fetch_management(query);
@@ -249,8 +302,9 @@ class ManagementService final : public ChoreoManagement::Service {
     return Status::OK;
   }
 
-  Status InjectTestFault(grpc::ServerContext*, const InjectTestFaultRequest* request,
+  Status InjectTestFault(grpc::ServerContext* ctx, const InjectTestFaultRequest* request,
                          InjectTestFaultResponse* response) override {
+    if (auto check = authorize(ctx, Access::Fault); !check.ok()) return check;
     choreoos::protocol::ManagementQuery query;
     query.peer_id = request->peer_id();
     query.delay_ms = request->delay_ms();
@@ -329,6 +383,7 @@ class ManagementService final : public ChoreoManagement::Service {
   }
 
   std::uint16_t port_;
+  bool authenticated_;
 };
 
 }  // namespace
@@ -356,10 +411,11 @@ int main(int argc, char** argv) {
       std::cerr << "ports must be distinct whole numbers between 1 and 65535\n";
       return 2;
     }
-    ManagementService service{*node_port};
+    const auto* directory = std::getenv("CHOREO_MANAGEMENT_TLS_DIR");
+    ManagementService service{*node_port, directory != nullptr};
     grpc::ServerBuilder builder;
     const std::string address = "127.0.0.1:" + std::to_string(*management_port);
-    builder.AddListeningPort(address, grpc::InsecureServerCredentials());
+    builder.AddListeningPort(address, credentials(directory));
     builder.RegisterService(&service);
     auto server = builder.BuildAndStart();
     if (!server) {
