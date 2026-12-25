@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 #include "choreoos/protocol/codec.hpp"
 #include "choreoos/protocol/command_codec.hpp"
@@ -14,6 +15,7 @@ state::Error invalid(std::string message) {
   return {state::ErrorCode::StoreError, std::move(message)};
 }
 void append_effects(raft::HostEffects& target, raft::HostEffects source) {
+  target.reads.insert(target.reads.end(), source.reads.begin(), source.reads.end());
   target.send.insert(target.send.end(), std::make_move_iterator(source.send.begin()),
                      std::make_move_iterator(source.send.end()));
   target.snapshots.insert(target.snapshots.end(), std::make_move_iterator(source.snapshots.begin()),
@@ -259,6 +261,35 @@ void CoreReplica::release(raft::HostEffects output, std::uint64_t snapshot_ack_b
     }
   }
   if (!host_.node().halted && !failure_ && commit_hook_) commit_hook_();
+  for (auto result : output.reads) {
+    if (read_done_ && result.context == read_context_) {
+      if (failure_ || host_.node().halted) result.status = raft::ReadStatus::Unavailable;
+      auto done = std::exchange(read_done_, {});
+      done(result);
+    }
+  }
+}
+
+void CoreReplica::begin_read(raft::RequestId context, std::function<void(raft::ReadResult)> done) {
+  if (read_done_) return done({context, raft::ReadStatus::Busy});
+  if (host_.node().halted || failure_) return done({context, raft::ReadStatus::Unavailable});
+  read_context_ = context;
+  read_done_ = std::move(done);
+  auto out = drive(raft::BeginRead{context});
+  if (out)
+    release(std::move(out.value()));
+  else
+    cancel_read(context);
+}
+
+void CoreReplica::cancel_read(raft::RequestId context) {
+  if (!read_done_ || read_context_ != context) return;
+  auto done = std::exchange(read_done_, {});
+  if (!failure_ && !host_.node().halted) {
+    auto out = drive(raft::CancelRead{context});
+    if (out) release(std::move(out.value()));
+  }
+  done({context, raft::ReadStatus::Unavailable});
 }
 
 void CoreReplica::heartbeat() {

@@ -204,6 +204,31 @@ try
             }, deadline: DateTime.UtcNow.AddSeconds(5));
     }, StatusCode.PermissionDenied);
 
+    var strong = new GetStateRequest { Consistency = ReadConsistency.Linearizable };
+    var strongEvents = new ListEventsRequest { Consistency = ReadConsistency.Linearizable };
+    var electedClient = connections[firstLeader.Index].Client;
+    if (consensusEngine == "transition")
+    {
+        var read = await electedClient.GetStateAsync(strong, deadline: DateTime.UtcNow.AddSeconds(5));
+        Require(read.ServedConsistency == strong.Consistency &&
+                read.AppliedIndex >= first.CommittedIndex && read.StateHash == first.StateHash,
+                "read did not cover the committed create");
+        var page = await electedClient.ListEventsAsync(strongEvents, deadline: DateTime.UtcNow.AddSeconds(5));
+        Require(page.ServedConsistency == strong.Consistency && page.AppliedIndex >= first.CommittedIndex &&
+                page.Events.Any(e => e.CanonicalEvent == first.CanonicalEvent), "stale committed page");
+        await ExpectRpcAsync(async () =>
+        {
+            await connections[follower].Client.GetStateAsync(strong, deadline: DateTime.UtcNow.AddSeconds(5));
+        }, StatusCode.FailedPrecondition, "NotLeader");
+    }
+    else
+    {
+        await ExpectRpcAsync(async () =>
+        {
+            await electedClient.GetStateAsync(strong, deadline: DateTime.UtcNow.AddSeconds(5));
+        }, StatusCode.Unimplemented, "UnsupportedOperation");
+    }
+
     // Verify a stable non-regressing cursor when the requested page is empty.
     var emptyPage = await connections[firstLeader.Index].Client.ListEventsAsync(
         new ListEventsRequest { AfterIndex = first.CommittedIndex + 1000, PageSize = 1 },
@@ -247,6 +272,20 @@ try
     var downFollower = Enumerable.Range(0, nodes.Length)
         .First(i => nodes[i].Alive && i != secondLeader.Index);
     nodes[downFollower].Stop();
+    if (consensusEngine == "transition")
+    {
+        // Old match indexes and a locally cached leader role are insufficient.
+        await ExpectRpcAsync(async () =>
+        {
+            await connections[secondLeader.Index].Client.GetStateAsync(
+                strong, deadline: DateTime.UtcNow.AddSeconds(5));
+        }, StatusCode.Unavailable, "Unavailable");
+        await ExpectRpcAsync(async () =>
+        {
+            await connections[secondLeader.Index].Client.ListEventsAsync(
+                strongEvents, deadline: DateTime.UtcNow.AddSeconds(5));
+        }, StatusCode.Unavailable, "Unavailable");
+    }
     var noQuorum = new SubmitCommandRequest {
         OperationId = "hardening-no-quorum",
         CanonicalCommand = "schema=1;type=ADD_DANCER;cmd=hardening-no-quorum;" +
@@ -276,6 +315,13 @@ try
     // Restore the original leader. All three durable replicas must agree.
     nodes[firstLeader.Index].Start(nodeBinary, gatewayBinary);
     await WaitForConvergenceAsync(3, recovered.CommittedIndex, TimeSpan.FromSeconds(50));
+    if (consensusEngine == "transition")
+    {
+        var current = await WaitForLeaderAsync(TimeSpan.FromSeconds(20));
+        var routed = await client.ReadQuorumAsync(TimeSpan.FromSeconds(10));
+        Require(routed.AppliedIndex >= recovered.CommittedIndex, "routed read missed recovered write");
+        await ReadHistory.CheckAsync(client, connections[current.Index].Client);
+    }
     Console.WriteLine("Three-node gRPC failover, reconnect, conflict and quorum smoke passed");
 }
 finally

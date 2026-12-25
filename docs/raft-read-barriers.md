@@ -1,9 +1,11 @@
 # Transition-core quorum read barriers
 
-This is a consensus/storage-host primitive, not yet a public read API.
-`GetState`, state pagination and status queries retain their existing local
-observation semantics. `require_leader` still checks local role only; it is
-not a linearizable-read flag. The legacy backend is unchanged.
+The transition gateway accepts LINEARIZABLE on GetState and ListEvents. LOCAL
+is the default. LEADER_LOCAL and the older require_leader flag check local
+role only. Legacy returns UNIMPLEMENTED for a strong request. Status and CLI
+queries remain local. Treat a response without the requested served_consistency
+as an error because older gateways may ignore the request field. Use
+ChoreoClusterClient.ReadQuorumAsync for state routing across gateways.
 
 ## Contract and safety boundary
 
@@ -46,8 +48,8 @@ substitutes for the fresh quorum.
 - `CancelRead{context}` removes only the matching round, including while a
   durable write is pending. Late replies may still advance replication but
   cannot complete the cancelled read or a later round.
-- There is no wall clock in the pure core. The future public API must schedule
-  deadlines and cancellation and must bound its own request queue. A partition
+- There is no wall clock in the pure core. The node strand schedules
+  cancellation after 1.8 seconds and admits one round at a time. A partition
   may leave the single round waiting until cancellation or step-down.
 - Additional memory is O(members), with one round and one probe ID per peer.
   Admission sends at most one ordinary append per available peer; existing
@@ -59,13 +61,23 @@ drains persistence, application confirmation and maintenance. If any of these
 operations fails, it returns an error rather than a partial successful output.
 A read introduces no extra WAL event, command receipt or metadata write.
 `CoreReplica` forwards the actual matched prefix on append responses, preparing
-for the public API integration; it does not yet admit client read rounds.
+for the public API integration; it also dispatches begin and cancel inputs.
 
-The next integration must own bounded client waiters/deadlines, map typed
-failures to the management API, and assemble a hash-bound state response whose
-application metadata corresponds to the returned state. It must exercise a
-partitioned former leader through the actual TCP/gRPC path before claiming
-linearizable public reads. This document does not claim that work is complete.
+The loopback gateway obtains a fresh receipt per RPC. The node owner strand
+samples the applied index and hash after completion. A subsequent read from
+the same node must cover that minimum index. State chunks are pinned by hash.
+A later committed state can be returned. The contract assumes stable node
+identity and durable storage at each configured endpoint. Separate event
+pages do not form an atomic multi-page snapshot. Failure to acquire a fresh
+round never falls back to LOCAL. Busy returns RESOURCE_EXHAUSTED. NotReady
+and expiry return UNAVAILABLE. NotLeader returns FAILED_PRECONDITION.
+A disconnected caller can occupy the slot until completion or expiry.
+
+The cluster smoke exercises a follower rejection, a successful state and
+event read, minority timeout on both RPCs, and a routed read after recovery.
+Its seed-721 history test enumerates real-time-compatible orders for a
+four-dancer add-only projection. It rejects a mutated stale final response.
+This does not cover arbitrary commands, actor schedules or mixed versions.
 
 ## Verification scope
 

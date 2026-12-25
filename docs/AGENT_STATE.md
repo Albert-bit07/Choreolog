@@ -1,5 +1,12 @@
 # Agent progress ledger
 
+**TESTED locally · product/quorum-reads** (source cdb1cb4, base product/elections). Transition-only strong state and event requests, C# routing, minority refusal, seed-721 projected history and negative stale mutation passed. 302 local CTests passed. Default reads stay local. A live partitioned former leader under the public RPC still needs a dedicated test. No full-history proof.
+
+**Next three actions**
+1. Verify public calls across a live two-versus-one split.
+2. Review exact-head CI against the preceding process tests.
+3. Validate authenticated management roles.
+
 ## Verified main · 2026-12-21
 
 Main at 5dacc9b2f187b7d846433037730d59aa039ffde6 contains the approved polishing work. Each merge tree matched the reviewed head. All five jobs passed after every merge. Earlier draft and CI access notes below are historical.
