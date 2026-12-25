@@ -1,0 +1,390 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using ChoreoOS.Workflows;
+using Temporalio.Client;
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace ChoreoOS.Dashboard;
+
+public sealed class ConsoleWindow : Window
+{
+    static readonly IBrush Base = Brush.Parse("#0C131B"), Panel = Brush.Parse("#141F2B"),
+        Muted = Brush.Parse("#9AADB9"), Mint = Brush.Parse("#6FECC4"), Ink = Brush.Parse("#EFF7FA"),
+        Violet = Brush.Parse("#C4A9FF"), Rule = Brush.Parse("#26394B");
+    static readonly string[] Pages = ["Overview","Studio","Timeline","Performance","Recovery lab","Workflows"];
+    static readonly string[] Actions = ["CREATE_CHOREOGRAPHY","ADD_DANCER","MOVE_DANCER","REMOVE_DANCER","DEFINE_FORMATION"];
+    readonly Station vm;
+    readonly CancellationTokenSource lifetime = new();
+    readonly TextBlock health = Txt("Connecting", 13, Mint), heading = Txt("",31,Ink,true),
+        warning = Txt("",13,Violet), feedback = Txt("",14,Mint), subtitle=Txt("",14,Muted);
+    readonly TextBox show = Field("Choreography ID","opening"), dancer=Field("Dancer or formation ID"),
+        x=Field("X mm","1000"), y=Field("Y mm","1000"), members=Field("Dancer IDs, comma separated");
+    readonly ComboBox action=new(){ ItemsSource=Actions, SelectedIndex=0, HorizontalAlignment=HorizontalAlignment.Stretch };
+    readonly StagePlot plot=new(){ Height=378 };
+    readonly TextBlock stageTitle=Txt("",16,Ink,true), stageDetail=Txt("",13,Muted);
+    readonly ContentControl live=new(), detail=new();
+    readonly StackPanel menu=Stack();
+    readonly Button send=ButtonFor("Submit command");
+    readonly List<string> lab = [];
+    int page;
+    bool busy, labBusy;
+    readonly TextBlock coords=Txt("Position in millimetres",12,Muted);
+    void UpdateFields()
+    {
+        x.IsVisible=y.IsVisible=coords.IsVisible=action.SelectedIndex is 1 or 2;
+        dancer.IsVisible=action.SelectedIndex>0;
+        members.IsVisible=action.SelectedIndex==4;
+    }
+    readonly bool autoPoll;
+    readonly TextBlock workflowText=Txt("Select Refresh to connect to Temporal.",14,Muted);
+    readonly TextBox workflowId=Field("Workflow ID");
+    ITemporalClient? temporal;
+    bool loadingWorkflows;
+    DateTime refreshed;
+    static StackPanel Stack(params Control[] items)
+    {
+        var p=new StackPanel { Spacing=12 };
+        foreach (var item in items) p.Children.Add(item);
+        return p;
+    }
+    static TextBlock Txt(string text,double size=14,IBrush? brush=null,bool bold=false) => new()
+    {
+        Text=text,FontSize=size,Foreground=brush??Ink,FontWeight=bold?FontWeight.SemiBold:FontWeight.Normal,
+        TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center
+    };
+    static TextBox Field(string label,string value="") => new(){ Watermark=label,Text=value,MinWidth=75 };
+    static Border Card(Control c) => new(){ Background=Panel,BorderBrush=Rule,BorderThickness=new Thickness(1),
+        Padding=new Thickness(18),CornerRadius=new CornerRadius(12),Child=c };
+    static Button ButtonFor(string name) => new(){Content=name,Padding=new Thickness(15,10),
+        CornerRadius=new CornerRadius(7), Background=Rule, Foreground=Ink,FontWeight=FontWeight.Medium};
+    static Grid Row(string columns,params Control[] items)
+    {
+        var g=new Grid {ColumnDefinitions=new ColumnDefinitions(columns),ColumnSpacing=12};
+        for(int i=0;i<items.Length;i++){ Grid.SetColumn(items[i],i); g.Children.Add(items[i]); }
+        return g;
+    }
+    static Button ActionButton(string name,Action fn)
+    {
+        var b=ButtonFor(name); b.Click+=(_,_)=>fn(); return b;
+    }
+    public ConsoleWindow(Station station) : this(station,true) {}
+    public ConsoleWindow(Station station,bool poll)
+    {
+        vm=station;
+        autoPoll=poll;
+        Title="ChoreoLog   /   Systems in Motion";
+        Width=1250; Height=855; MinWidth=875; MinHeight=630;
+        Background=Base;
+        var rail=Stack(Txt("◉   ChoreoLog",23,Mint,true),Txt("SYSTEMS IN MOTION",11,Muted),menu);
+        menu.Margin=new Thickness(0,35,0,0);
+        for(int i=0;i<Pages.Length;i++)
+        {
+            int target=i;
+            var b=ActionButton($"{i+1:00}     {Pages[i]}",()=>Navigate(target));
+            b.HorizontalAlignment=HorizontalAlignment.Stretch;
+            b.Padding=new Thickness(13,13);
+            menu.Children.Add(b);
+        }
+        var header=Stack(Row("*,Auto",heading,health),subtitle,warning);
+        var main=Stack(header,live,detail);
+        main.Spacing=18;
+        main.Margin=new Thickness(22,28,30,28);
+        var railFrame=new Border {Background=Brush.Parse("#101C26"),Child=rail,Padding=new Thickness(18,30)};
+        Content=Row("212,*",railFrame,new ScrollViewer {Content=main});
+        plot.Selected=(a,b)=>{x.Text=a.ToString();y.Text=b.ToString();};
+        action.SelectionChanged+=(_,_)=>UpdateFields();
+        send.Background=Mint;send.Foreground=Base;
+        send.Click+=async (_,_)=>await Submit();
+        Navigate(0);
+        Opened+=async (_,_)=>{ if(autoPoll) await Run(); };
+        Closed+=(_,_)=>lifetime.Cancel();
+    }
+
+    async Task Run()
+    {
+        while(!lifetime.IsCancellationRequested)
+        {
+            try
+            {
+                await vm.Poll(lifetime.Token);
+                if(page==5 && DateTime.UtcNow-refreshed>TimeSpan.FromSeconds(6) && !workflowId.IsFocused)
+                    _=Flows("refresh");
+                Paint();
+            }
+            catch(OperationCanceledException) when(lifetime.IsCancellationRequested){return;}
+            catch(Exception e){live.Content=null; Paint(); warning.Text=e.Message;warning.IsVisible=true;health.Text="Disconnected";}
+            try { await Task.Delay(1200,lifetime.Token); }
+            catch(OperationCanceledException){return;}
+        }
+    }
+
+    public void Navigate(int index)
+    {
+        page=index;
+        for(int i=0;i<menu.Children.Count;i++)
+        {
+            var b=(Button)menu.Children[i];
+            b.Background=i==page?Brush.Parse("#1B3C3F"):Brushes.Transparent;
+            b.Foreground=i==page?Mint:Muted;
+        }
+        heading.Text=Pages[index];
+        subtitle.Text=new[]{"Local node observations  /  quorum-confirmed stage","Pick a position on the stage, then submit a command.",
+            "Recent committed events and locally observed changes of leadership","Session measurements and runtime counters",
+            "Isolated test processes only. Connected nodes are never terminated.","Durable runs on the configured Temporal service"}[index];
+        detail.Content=null;
+        live.Content=null;
+        if(index is 0 or 1)
+        {
+            // These controls are reused across views. Detach each visual before reparenting it.
+            foreach(var c in new Control[]{plot,stageTitle,stageDetail,action,show,dancer,x,y,coords,members,send,feedback})
+                if(c.Parent is Avalonia.Controls.Panel p) p.Children.Remove(c);
+            var stage=Card(Stack(stageTitle,plot,stageDetail));
+            if(index==0) detail.Content=stage;
+            else
+            {
+                var form=Card(Stack(Txt("COMMAND",12,Mint,true),action,show,dancer,
+                    coords,Row("*,*",x,y),members,send,feedback));
+                detail.Content=Row("*,275",stage,form);
+            }
+        }
+        if(index==4)
+        {
+            var launch=ButtonFor("Run failover and partition test");
+            launch.IsEnabled=LabEnabled && !labBusy;
+            launch.Click+=async (_,_)=>await RunLab(launch);
+            detail.Content=Card(Stack(Txt(LabEnabled?"Temporary cluster ready":"Lab disabled",18,Ink,true),
+                Txt("Requires CHOREO_TEST_MODE=1 and CHOREO_BIN. Run from the repository root. The demo starts three temporary nodes and disrupts their peer links.",14,Muted),launch));
+        }
+        if(index==5) SetupFlows();
+        Paint();
+    }
+
+    static Control Stat(string label,string value,IBrush? color=null) =>
+        Card(Stack(Txt(label.ToUpperInvariant(),11,Muted,true),Txt(value,23,color??Ink,true)));
+
+    public void Paint()
+    {
+        var state=vm.Current;
+        var n=state?.Leader;
+        health.Text=state==null?"Connecting":$"{state.Peers.Count(p=>p.Status!=null)} / {state.Peers.Length} reachable";
+        warning.Text=state?.Warning??"";
+        warning.IsVisible=warning.Text.Length>0;
+        var s=state?.Stage;
+        if (page is 0 or 1)
+        {
+            stageTitle.Text=s?.Width>0?$"{s.Show}   /   {s.Dancers.Length} active":"Stage";
+            stageDetail.Text=s==null?"No confirmed stage available":s.Width==0?"No choreography yet":
+                $"{s.Width} × {s.Depth} mm    •    {s.Formations.Length} formation{(s.Formations.Length==1?"":"s")}    "+string.Join("    ",s.Formations);
+            plot.Show(s);
+            if(s?.Width>0)
+            {
+                if(show.Text!=s.Show) show.Text=s.Show;
+                if(action.SelectedIndex==0) action.SelectedIndex=1;
+            }
+            else if(s?.Width==0) action.SelectedIndex=0;
+            action.IsEnabled=s?.Width>0 && vm.Uncertain==null && !busy;
+            UpdateFields();
+            show.IsReadOnly=s?.Width>0;
+            send.IsEnabled=!busy && s!=null;
+            send.Content=vm.Uncertain==null?"Submit command":"Retry same operation";
+        }
+        if (page==0 && state!=null)
+        {
+            var table=Stack(Row("1.3*,*,*,*,*,*",new[]{"ENDPOINT","ROLE","TERM","COMMIT","LAG","LOG END"}.Select(v=>Txt(v,11,Muted,true)).ToArray()));
+            foreach(var p in state.Peers)
+            {
+                var v=p.Status;
+                var lag=n==null||v==null||n.CommitIndex<v.CommitIndex?"—":(n.CommitIndex-v.CommitIndex).ToString();
+                table.Children.Add(Row("1.3*,*,*,*,*,*",Txt($"{v?.NodeId??"—"}  ·  {p.Port}",13,Ink,true),
+                    Txt(v?.Role??p.Error??"Offline",13,v?.Role=="leader"?Mint:v==null?Violet:Ink),
+                    Txt(v?.Term.ToString()??"—"),Txt(v?.CommitIndex.ToString()??"—"),Txt(lag),Txt(v?.LastLogIndex.ToString()??"—")));
+            }
+            live.Content=Stack(Row("*,*,*",Stat("Observed leader",n?.NodeId??"—",Mint),
+                Stat("Term",n?.Term.ToString()??"—"),Stat("Commit index",n?.CommitIndex.ToString()??"—",Violet)),Card(table));
+        }
+        if(page==2 && state!=null)
+        {
+            var events=Stack(Txt("COMMITTED   /   LATEST FIRST",12,Mint,true));
+            foreach(var item in state.Events.Reverse())
+                events.Children.Add(Row("62,*",Txt($"#{item.Index}",14,Mint,true),Txt(item.CanonicalEvent,13)));
+            if(state.Events.Length==0) events.Children.Add(Txt("No retained events available.",14,Muted));
+            live.Content=Stack(Card(Stack(Txt("Observed leadership",16,Ink,true),
+                Txt(string.Join("\n",vm.Transitions.Take(6)),14,Muted))),Card(events));
+            if(detail.Content==null && vm.Observed.Count>0)
+            {
+                var snapshots=vm.Observed.ToArray();
+                var replay=new StagePlot {Height=310};
+                var cursor=new Slider {Minimum=0, Maximum=Math.Max(1,snapshots.Length-1), TickFrequency=1, IsSnapToTickEnabled=true};
+                replay.Show(snapshots[0]);
+                cursor.ValueChanged+=(_,_)=>replay.Show(snapshots[Math.Min((int)cursor.Value,snapshots.Length-1)]);
+                detail.Content=Card(Stack(Txt($"Session playback   /   {snapshots.Length} observed states at open",14,Mint),cursor,replay));
+            }
+        }
+        if(page==3)
+        {
+            var m=state?.Metrics;
+            var r=state?.Recovery;
+            string P(int p)=>vm.Latencies.Count>0?$"{vm.Percentile(p):0.00} ms":"—";
+            var bars=new StackPanel{Orientation=Orientation.Horizontal,Height=80,Spacing=2};
+            var peak=Math.Max(1,vm.Rates.DefaultIfEmpty().Max());
+            foreach(var value in vm.Rates.TakeLast(65))
+                bars.Children.Add(new Border{Width=6,Height=Math.Max(1,value/peak*80),Background=Mint,VerticalAlignment=VerticalAlignment.Bottom});
+            live.Content=Stack(Txt($"Successful UI command round trips   /   n = {vm.Latencies.Count}",14,Muted),
+                Row("*,*,*",Stat("p50",P(50)),Stat("p95",P(95)),Stat("p99",P(99),Violet)),
+                Card(Stack(Txt(vm.Rates.Count==0?"Awaiting second sample":$"{vm.Rates.Last():0.00} committed entries / s",19,Mint,true),bars,
+                    Txt("Leader commit delta, including no-ops. History resets on leadership change.",13,Muted))),
+                Card(Stack(Txt("Leader transport and recovery",16,Ink,true),
+                    Txt(m==null?"Unavailable":$"Sent  {m.TransportFramesSent}     Received  {m.TransportFramesReceived}     Dropped  {m.TransportDropped}     Snapshot chunks  {m.SnapshotChunksSent}"),
+                    Txt(r==null?"No recovery sample":$"Snapshot {r.SnapshotIndex}   /   {r.RecoveryReport}",13,Muted))),Baseline());
+        }
+        if(page==4) live.Content=Card(Stack(Txt(labBusy?"Exercise running":"Exercise history",16,Mint,true),
+            Txt(lab.Count==0?"No exercise in this session.":string.Join("\n",lab.TakeLast(20)),14,Muted)));
+    }
+
+    static Control Baseline()
+    {
+        var path=Path.Combine(AppContext.BaseDirectory,"baseline.jsonl");
+        if (!File.Exists(path)) return Txt("No archived baseline installed.");
+        var rows=File.ReadLines(path).Select(line=>JsonSerializer.Deserialize<JsonElement>(line))
+            .Select((d,i)=>$"Run {i+1}     p50  {d.GetProperty("p50_ms").GetDouble():0.00} ms      p99  {d.GetProperty("p99_ms").GetDouble():0.00} ms      {d.GetProperty("writes_s").GetDouble():0.0} writes/s");
+        return Card(Stack(Txt("Archived CLI baseline  /  Apple M5",16,Ink,true),
+            Txt("Includes process startup. Different client and backend from this session.",13,Muted),Txt(string.Join("\n",rows))));
+    }
+
+    public async Task Submit()
+    {
+        if (busy) return;
+        busy=true;
+        send.IsEnabled=false;
+        try
+        {
+            var op=vm.Uncertain??Station.Command(Actions[action.SelectedIndex],show.Text??"",dancer.Text??"",
+                x.IsVisible?int.Parse(x.Text??""):0,y.IsVisible?int.Parse(y.Text??""):0,vm.Current?.Leader?.CommitIndex??0,members.Text??"");
+            feedback.Text=$"Sending {op.OperationId}";
+            var receipt=await vm.Send(op,lifetime.Token);
+            feedback.Text=$"{(receipt.Duplicate?"Recovered":"Committed")} #{receipt.CommittedIndex}   {receipt.StateHash}";
+            if(action.SelectedIndex==0) action.SelectedIndex=1;
+        }
+        catch(Exception ex){feedback.Text=ex.Message;}
+        finally{busy=false; Paint();}
+    }
+
+    static bool LabEnabled=>Environment.GetEnvironmentVariable("CHOREO_TEST_MODE")=="1" &&
+        File.Exists("scripts/demo/elections.py") && Directory.Exists(Environment.GetEnvironmentVariable("CHOREO_BIN"));
+
+    async Task RunLab(Button button)
+    {
+        if(!LabEnabled || labBusy) return;
+        labBusy=true;
+        button.IsEnabled=false;
+        lab.Clear();
+        try
+        {
+            var info=new ProcessStartInfo(OperatingSystem.IsWindows()?"python":"python3"){
+                UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,
+                ArgumentList={"scripts/demo/elections.py",Environment.GetEnvironmentVariable("CHOREO_BIN")!,"transition"}};
+            using var process=Process.Start(info)??throw new InvalidOperationException("Could not start fixture");
+            var errors=process.StandardError.ReadToEndAsync();
+            while(await process.StandardOutput.ReadLineAsync() is { } line)
+            {
+                using var record=JsonDocument.Parse(line);
+                var item=record.RootElement;
+                var fields=item.EnumerateObject().Where(f=>f.Name is "term" or "id" or "index" or "hash" or "node" or "observed_ms");
+                lab.Add($"{item.GetProperty("elapsed_ms").GetDouble()/1000:0.000} s     {item.GetProperty("event")}     "+
+                    string.Join("     ",fields.Select(f=>$"{f.Name} {f.Value}")));
+                if(page==4) Paint();
+            }
+            await process.WaitForExitAsync();
+            var error=await errors;
+            lab.Add(process.ExitCode==0?"Checks passed":error);
+        }
+        catch(Exception ex){lab.Add(ex.Message);}
+        finally{labBusy=false;button.IsEnabled=true;if(page==4) Navigate(4);}
+    }
+
+    void SetupFlows()
+    {
+        foreach(var c in new Control[]{workflowText,workflowId})
+            if(c.Parent is Avalonia.Controls.Panel panel) panel.Children.Remove(c);
+        var refresh=ButtonFor("Refresh");
+        var release=ButtonFor("Release performance");
+        var cancel=ButtonFor("Cancel selected");
+        var verify=ButtonFor("Verify recovery");
+        refresh.Click+=async (_,_)=>await Flows("refresh");
+        release.Click+=async (_,_)=>await Flows("release");
+        cancel.Click+=async (_,_)=>await Flows("cancel");
+        verify.Click+=async (_,_)=>await Flows("verify");
+        detail.Content=Card(Stack(Txt("TEMPORAL   /   CHOREOLOG-V1",12,Mint,true),
+            Row("*,Auto,Auto",workflowId,refresh,verify),Row("Auto,Auto",release,cancel),workflowText));
+        if(autoPoll) _=Flows("refresh");
+    }
+    public string WorkflowReport=>workflowText.Text??"";
+    public Task RefreshWorkflows(string id)
+    {
+        workflowId.Text=id;
+        return Flows("refresh");
+    }
+    async Task Flows(string actionName)
+    {
+        if(loadingWorkflows)
+        {
+            if(actionName!="refresh") workflowText.Text="Refresh in progress. Try again.";
+            return;
+        }
+        loadingWorkflows=true;
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            temporal ??= await TemporalClient.ConnectAsync(new(
+                Environment.GetEnvironmentVariable("TEMPORAL_ADDRESS")??"127.0.0.1:7233"){
+                    Namespace=Environment.GetEnvironmentVariable("TEMPORAL_NAMESPACE")??"default"
+                }).WaitAsync(deadline.Token);
+            var id=workflowId.Text?.Trim()??"";
+            if(actionName=="verify")
+            {
+                var index=vm.Current?.Leader?.CommitIndex??throw new InvalidOperationException("No observed leader");
+                id="verify-"+Guid.NewGuid().ToString("N");
+                workflowId.Text=id;
+                await temporal.StartWorkflowAsync((RecoveryWorkflow w)=>w.RunAsync(index),
+                    new(id,Workflows.Run.Queue)).WaitAsync(deadline.Token);
+            }
+            if(actionName is "release" or "cancel")
+            {
+                if(id.Length==0) throw new InvalidOperationException("Enter a workflow ID");
+                var handle=temporal.GetWorkflowHandle(id);
+                var status=await handle.DescribeAsync().WaitAsync(deadline.Token);
+                if(status.TaskQueue!=Workflows.Run.Queue) throw new InvalidOperationException("Not a ChoreoLog run");
+                var exact=temporal.GetWorkflowHandle(id,status.RunId);
+                if(actionName=="cancel") await exact.CancelAsync().WaitAsync(deadline.Token);
+                else if(status.WorkflowType==nameof(PerformanceWorkflow))
+                    await exact.SignalAsync("release",Array.Empty<object>()).WaitAsync(deadline.Token);
+                else throw new InvalidOperationException("Select a PerformanceWorkflow");
+            }
+            var lines=new List<string>();
+            await foreach(var w in temporal.ListWorkflowsAsync("").WithCancellation(deadline.Token))
+            {
+                if(w.TaskQueue!=Workflows.Run.Queue) continue;
+                lines.Add($"{w.WorkflowType}   /   {w.Status}     {w.Id}");
+                if(lines.Count>=15) break;
+            }
+            if(id.Length>0)
+            {
+                var handle=temporal.GetWorkflowHandle(id);
+                var status=await handle.DescribeAsync().WaitAsync(deadline.Token);
+                if(status.TaskQueue!=Workflows.Run.Queue) throw new InvalidOperationException("Not a ChoreoLog run");
+                var snapshot=await handle.QueryAsync<Workflows.Progress>("progress",Array.Empty<object>()).WaitAsync(deadline.Token);
+                lines.Insert(0,$"{id}   /   {status.Status}   /   {snapshot.Phase}   {snapshot.Completed.Length}/{snapshot.Total}\n"+
+                    $"{snapshot.Pending}   {snapshot.Due:u}\n"+string.Join("\n",snapshot.Completed.Select(r=>
+                        $"{r.OperationId}     #{r.Index}     attempt {r.Attempt}     {r.Hash}"))+"\n");
+            }
+            workflowText.Text=lines.Count>0?string.Join("\n\n",lines):"No workflow executions returned.";
+        }
+        catch(Exception e){workflowText.Text=$"Temporal · {e.Message}";temporal=null;}
+        finally{loadingWorkflows=false; refreshed=DateTime.UtcNow;}
+    }
+}

@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Desktop integration · product/control-plane on product/temporal
+
+VALIDATED on macOS with .NET 8 Release, real C++ transition processes, local gRPC, headless Avalonia and Temporal CLI SQLite. Studio creation, five dancers, formation, leader death, majority move and rejoin converged at index 10, hash 82e6866113f33fa3. Interrupted scheduled worker, confirmed the resumed receipt in the workflow view and retried at index 11, hash 4ec2b86fbf3aa837. See dotnet-dashboard/tests/README.md. Election and rejoin observations in this trial were 1143 and 261 ms. Native window interaction, Compose and cross-platform desktop rendering await verification. Latency samples are session-local.
+
+VERIFIED five CI jobs per PR head. #86 product/elections f55d388 (50866866428) merged as 8c836e7. Post-merge run 50868667926 pending at this checkpoint. #87 product/quorum-reads 8916fba (50866883076), #88 product/management-tls d77c03d (50866898561), #89 product/temporal e57be16 (50866999161) approved for sequential gated integration. These are the remote commits. Earlier source references identify local equivalents.
+
+**Next three actions**
+1. Check every main push and compare remaining patches before the next approved merge.
+2. Verify the Linux CI desktop exercise and screenshots.
+3. Launch the three-node stack with independent Temporal persistence and test health checks.
+
 **VALIDATED locally · product/temporal** (source 36adf53, base product/management-tls). Real worker and independent CLI SQLite dev server. The interruption fixture passed after worker and server restart, leader death and quorum loss. Rehearsal and performance replays kept both indexes. Cancellation and release signal passed. See results/demo/workflow-recovery.txt. PostgreSQL Compose and a distributed Temporal outage remain untested.
 
 **Next three actions**
