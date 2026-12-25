@@ -1,0 +1,14 @@
+**
+!CMakeLists.txt
+!vcpkg.json
+!cmake/**
+!cpp-runtime/**
+!proto/**
+!dotnet-dashboard/**
+!deploy/*.conf
+**/obj
+**/bin
+**/build
+**/.env
+**/*.key
+**/*.pem

@@ -15,13 +15,19 @@ Independently built by **Albert Mejooli**, a Computer Science and Business stude
 
 **Start here:** [60–120 second guided demo and recording script](docs/demo.md) · [Engineering overview](docs/project-overview.md) · [Protocol](docs/protocol.md) · [Build and test](docs/development.md)
 
-**Stack:** C++20, CMake, Boost.Asio, OpenSSL, GoogleTest, TCP; optional gRPC management service and generated C#/.NET client. Avalonia UI and Temporal worker are future work.
+**Stack:** C++20, CMake, Boost.Asio, OpenSSL, GoogleTest, TCP; optional gRPC management service and generated C#/.NET client. The [Avalonia desktop](dotnet-dashboard/) and [Temporal worker](dotnet-dashboard/src/ChoreoOS.TemporalWorker/) run separately. See [startup and recovery](deploy/) and the [recording guide](dotnet-dashboard/tests/).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  C[CLI / client] --> L[Leader node]
+  UI[Avalonia] --> G[Local gRPC gateways]
+  UI --> T[Temporal]
+  T --> W[.NET worker]
+  T --> DB[(Workflow history)]
+  W --> G
+  G --> L[Leader node]
+  C[CLI / client] --> L
   L <-->|AppendEntries / acknowledgments| F1[Follower A]
   L <-->|AppendEntries / acknowledgments| F2[Follower B]
   L --> LW[(WAL + metadata)]
@@ -102,6 +108,6 @@ The repository does include [benchmark harnesses](cpp-runtime/benchmarks/bench_c
 - **Implemented:** deterministic event state machine, WAL/snapshot storage, static-membership replication and election modes, selectable integrated transition runtime, optional peer TLS, loopback management gateway (optional build), recovery and cluster integration tests.
 - **Tested in scoped scenarios:** majority commitment, committed-prefix protection, restart/catch-up and snapshot transfer, durable retry behavior, and authenticated peer scenarios. Tests are not exhaustive consensus proofs.
 - **Not claimed:** Byzantine security, dynamic membership, unrestricted availability, exactly-once external effects, or formal model-to-C++ refinement. The transition gateway supports [explicit quorum reads](docs/raft-read-barriers.md). Local reads remain the default.
-- **Planned:** Avalonia dashboard, Temporal workflow worker, further read integration and snapshot-aware formal correspondence.
+- **Open work** includes migration gates, bounded receipt retention with safe retry semantics, and snapshot-aware formal correspondence.
 
 See [engineering overview](docs/project-overview.md), [source-level documentation index](docs/README.md), and [project plan](PLAN.md) for additional context.

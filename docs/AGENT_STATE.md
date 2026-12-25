@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Development stack · product/deployment on #90
+
+TESTED scripts/demo/desktop.py --check on macOS with the Release binaries. Verified matching replica state, unique leader, three gRPC listeners and a Temporal poller. Compose 2.39.4 config resolved 13 services, four volumes and only loopback publications. IMPLEMENTED deploy/check.sh and a Linux deployment workflow. Local image execution BLOCKED by absent Docker daemon. PostgreSQL-backed workflow execution awaits that job. The desktop launcher is disposable and separate from the container stack.
+
+#86 merged 8c836e7 with five passing jobs in 50868667926. #87 merged 841b5c3, post-merge CI 51725680462 pending at this checkpoint. #88 and #89 still gated. Draft #90 product/control-plane 576f325, CI 51725643018. No merge approval for the desktop or deployment.
+
+**Next three actions**
+1. Verify the remaining approved merges, including main push runs.
+2. Inspect the deployment probe and Linux desktop artifacts.
+3. Record repeated process faults and x86 Linux benchmark samples with host metadata.
+
 ## Desktop integration · product/control-plane on product/temporal
 
 VALIDATED on macOS with .NET 8 Release, real C++ transition processes, local gRPC, headless Avalonia and Temporal CLI SQLite. Studio creation, five dancers, formation, leader death, majority move and rejoin converged at index 10, hash 82e6866113f33fa3. Interrupted scheduled worker, confirmed the resumed receipt in the workflow view and retried at index 11, hash 4ec2b86fbf3aa837. See dotnet-dashboard/tests/README.md. Election and rejoin observations in this trial were 1143 and 261 ms. Native window interaction, Compose and cross-platform desktop rendering await verification. Latency samples are session-local.

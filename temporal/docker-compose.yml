@@ -10,7 +10,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-temporal}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temporal}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -62,7 +62,7 @@ services:
       BIND_ON_IP: 0.0.0.0
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
     ports:
-      - "7233:7233"
+      - "127.0.0.1:7233:7233"
     volumes:
       - ./dynamicconfig:/etc/temporal/config/dynamicconfig:ro
     healthcheck:
@@ -101,7 +101,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_CORS_ORIGINS: http://localhost:3000
     ports:
-      - "${TEMPORAL_UI_PORT:-8080}:8080"
+      - "127.0.0.1:${TEMPORAL_UI_PORT:-8080}:8080"
     networks:
       - temporal
 
