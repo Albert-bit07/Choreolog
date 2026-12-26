@@ -1,5 +1,24 @@
 # Agent progress ledger
 
+## Verified main through #94
+
+**VERIFIED** [fa66f1efc7a0f7635a23f30310a37c987c33074b](https://github.com/Albert-bit07/Choreolog/commit/fa66f1efc7a0f7635a23f30310a37c987c33074b). Each merge had the preceding main and the approved head as parents. Each resulting tree matched its reviewed tree. The remaining patches stayed byte-for-byte identical after retargeting. All five jobs passed on each PR head and on each main push. Every push reported 302 passing tests on Linux, 302 on Windows and 300 under sanitizers. The preceding #91 push also passed all five checks.
+
+|PR and branch|Reviewed head and CI|Main and push CI|
+|---|---|---|
+|#92 product/nightly|[af2c454](https://github.com/Albert-bit07/Choreolog/actions/runs/51995494564)|[d613f05](https://github.com/Albert-bit07/Choreolog/actions/runs/52000464754)|
+|#93 product/split-reads|[b397c0f](https://github.com/Albert-bit07/Choreolog/actions/runs/51995723026)|[01f0f3b](https://github.com/Albert-bit07/Choreolog/actions/runs/52001201561)|
+|#94 product/evidence|[2ac18ae](https://github.com/Albert-bit07/Choreolog/actions/runs/51996464655)|[fa66f1e](https://github.com/Albert-bit07/Choreolog/actions/runs/52001936887)|
+
+**VALIDATED** The #93 push exercised both certificate role matrices. During a live split, the former leader refused both quorum reads with protocol metadata and the majority reached index 7. The #94 desktop test converged at index 10 and returned the original receipt at index 11 after worker restart. A separate local Release run of scripts/tests/soak.sh covered 30 election seeds per engine. All 60 trials converged at index 7 with hash 28b77a987cb9301a. All 240 retry indexes matched.
+
+**OPEN** The [Linux measurements](../results/tcp/README.md) used GCC 14 on the #92 test merge. The GCC 15 optimized WAL diagnostic remains unresolved. Varying election timing within one fault pattern does not clear the migration gate. Legacy remains the default. The two split-fsync boundaries remain unmatched by combined metadata persistence. See the [acceptance matrix](product-status.md) for scope and limitations.
+
+**Next three actions**
+1. Reproduce the GCC 15 Release event-copy warning with a minimal WAL example while keeping strict diagnostics.
+2. Specify a versioned receipt expiry fence and test old clients, retry identity and snapshot recovery before eviction.
+3. Exercise simulated loss of unsynced file and directory writes across append, metadata replacement and compaction.
+
 ## Integrated product checkpoint · product/evidence on product/split-reads
 
 All six accepted merge trees matched their approved heads. VERIFIED main through #90 from the job logs, including 302 Linux tests, 302 Windows tests and 300 sanitizer tests on each commit. #91 merged with the exact reviewed tree. Check the linked push run for its final result. No later draft is included in this main checkpoint.
