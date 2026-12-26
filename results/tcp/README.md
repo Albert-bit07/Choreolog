@@ -21,3 +21,5 @@ Nearest ranks, ceil(p × n). See baseline.jsonl for all 600 measurements. The de
 ## Linux evidence
 
 The scheduled and manually dispatched CI workflow runs 30 paired election seeds, followed by a separate Release build for three baseline runs and follower gaps of 50, 200 and 500. Download process-evidence for the host, revision, raw samples, convergence and process logs. Shared runner performance varies with neighbours and storage. Compare within a matched host and workload. Pull requests exercise one paired seed and build Release measurements only when the workflow, soak script or benchmark changes. The fault runs use the Debug test build and exercise one fixed disruption pattern with different election timing. A passing sample is insufficient to switch default backends.
+
+The Release measurement target selects GCC 14 explicitly. GCC 15 on ubuntu-26.04 diagnosed a potentially uninitialized string during an inlined event variant copy in wal.cpp at -O3 (run 51991418222). That build yielded no benchmark samples. The diagnostic remains unresolved. The primary Debug build still uses the runner default compiler, and warnings remain fatal in both builds.
