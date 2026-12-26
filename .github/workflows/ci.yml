@@ -307,6 +307,19 @@ jobs:
         run: |
           bash scripts/tests/management_tls.sh "$PWD/build/management/cpp-runtime/choreoos-node" "$PWD/build/management/cpp-runtime/choreoos-management"
 
+      - name: Check certificate roles and quorum reads against a live minority
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/read-check"
+          source "$RUNNER_TEMP/read-check/bin/activate"
+          python3 -m pip install grpcio-tools==1.76.0
+          cmake --build build/management --target choreoos-cli
+          bin="$PWD/build/management/cpp-runtime"
+          bash scripts/tests/management_tls.sh "$bin/choreoos-node" "$bin/choreoos-management" roles
+          python3 -m grpc_tools.protoc -Iproto/management --python_out="$RUNNER_TEMP" --grpc_python_out="$RUNNER_TEMP" proto/management/choreoos_management.proto
+          PYTHONPATH="$RUNNER_TEMP" python3 scripts/tests/split_reads.py "$bin"
+
       - name: Interrupt and recover Temporal workflows
         timeout-minutes: 8
         shell: bash
