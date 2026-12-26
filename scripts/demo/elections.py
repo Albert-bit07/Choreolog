@@ -9,14 +9,14 @@ import tempfile
 import time
 
 
-async def exercise(binary, engine):
+async def exercise(binary, engine, seed=18):
     start = time.monotonic()
     procs, servers, links = {}, {}, {}
     isolated = None
     ids = range(3)
 
     def log(event, **fields):
-        print(json.dumps(dict(engine=engine, elapsed_ms=round(1000*(time.monotonic()-start), 2),
+        print(json.dumps(dict(engine=engine, seed=seed, elapsed_ms=round(1000*(time.monotonic()-start), 2),
                               event=event, **fields)), flush=True)
 
     async def relay(src, dst):
@@ -74,7 +74,7 @@ async def exercise(binary, engine):
         config.write_text(f"id: n{i}\nleader: n0\ndata: {data}\nlisten: 127.0.0.1:{ports[i]}\n"
                           f"peers: {','.join(peers)}\nconsensus_engine: {engine}\nelections: true\n"
                           f"heartbeat_ms: 80\nelection_timeout_min: 7\nelection_timeout_max: 14\n"
-                          f"snapshot_every: 0\nrng_seed: {18+7*i}\n")
+                          f"snapshot_every: 0\nrng_seed: {seed+7*i}\n")
         ready = data / "ready"
         ready.unlink(missing_ok=True)
         with (root / f"{i}.log").open("a") as out:
@@ -193,5 +193,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("engine", choices=["legacy", "transition"])
+    parser.add_argument("--seed", type=int, default=18)
     args = parser.parse_args()
-    asyncio.run(exercise(args.binary.resolve(), args.engine))
+    if not 0 < args.seed <= 2147483633:
+        parser.error("seed outside supported range")
+    asyncio.run(exercise(args.binary.resolve(), args.engine, args.seed))

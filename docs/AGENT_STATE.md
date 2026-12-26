@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Timing variation and host evidence · product/nightly on #91
+
+TESTED both backends with seeds 18, 49 and 80 on macOS. All six real-process kill, re-election, partition, heal and receipt runs converged at index 7, hash 28b77a987cb9301a. A 50-entry TCP gap smoke also passed. IMPLEMENTED nightly CI artifact collection for 30 paired seeds and Release x86 Linux samples. No inference about general safety or backend parity.
+
+#87 main 841b5c3 passed 51725680462. #88 merged 16104b1, push 51991247849 pending. #90 approved after all five checks passed on 576f325, including Linux desktop artifact 17824698743. #91 product/deployment 5d60b0b awaits CI 51991202719 and deployment 51991202752.
+
+**Next three actions**
+1. Finish the approved integration through #90 with main and downstream checks.
+2. Verify the containerized worker probe and preserve diagnostics on failure.
+3. Inspect the raw Linux runs and record their exact host and commit.
+
 ## Development stack · product/deployment on #90
 
 TESTED scripts/demo/desktop.py --check on macOS with the Release binaries. Verified matching replica state, unique leader, three gRPC listeners and a Temporal poller. Compose 2.39.4 config resolved 13 services, four volumes and only loopback publications. IMPLEMENTED deploy/check.sh and a Linux deployment workflow. Local image execution BLOCKED by absent Docker daemon. PostgreSQL-backed workflow execution awaits that job. The desktop launcher is disposable and separate from the container stack.

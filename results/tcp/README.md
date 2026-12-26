@@ -17,3 +17,7 @@ Apple M5 (4P + 6E), 24 GB, local APFS, macOS 26.7.3 arm64, Apple Clang 21 C++20 
 |3|6.807|7.354|7.662|145.52|0.067|
 
 Nearest ranks, ceil(p × n). See baseline.jsonl for all 600 measurements. The decreasing medians illustrate run variability. These are client wall times on one host. Neither server-only latency nor an independent reproduction of the historical comparison can be inferred.
+
+## Linux evidence
+
+The scheduled and manually dispatched CI workflow runs 30 paired election seeds, followed by a separate Release build for three baseline runs and follower gaps of 50, 200 and 500. Download process-evidence for the host, revision, raw samples, convergence and process logs. Shared runner performance varies with neighbours and storage. Compare within a matched host and workload. Pull requests exercise one paired seed and build Release measurements only when the workflow, soak script or benchmark changes. The fault runs use the Debug test build and exercise one fixed disruption pattern with different election timing. A passing sample is insufficient to switch default backends.
