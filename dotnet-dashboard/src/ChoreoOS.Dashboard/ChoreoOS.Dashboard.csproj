@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <AvaloniaTelemetryOptOut>true</AvaloniaTelemetryOptOut>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.9" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.9" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <None Include="../../../results/tcp/baseline.jsonl" Link="baseline.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../ChoreoOS.Client/ChoreoOS.Client.csproj" />
+    <ProjectReference Include="../ChoreoOS.Workflows/ChoreoOS.Workflows.csproj" />
+  </ItemGroup>
+</Project>

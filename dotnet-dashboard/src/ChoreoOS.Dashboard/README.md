@@ -1,4 +1,13 @@
-# ChoreoOS.Dashboard
+# Desktop guide
 
-The Avalonia desktop control and visualization application will be scaffolded
-here after a .NET SDK is available.
+Overview shows independent node observations. Lag is the observed leader commit index minus the peer commit index. A dash means the difference cannot be computed safely. The quorum-confirmed stage and event page are separate reads and can span different commits.
+
+Studio follows the one choreography in this cluster. Create a stage, add dancers by ID, click to set millimetre coordinates and define a formation with comma-separated IDs. Connecting lines group members from left to right. Motion interpolates between confirmed positions for 240 ms. C++ validates commands. After an ambiguous result use Retry same operation. The pending request survives navigation but is held in memory only.
+
+Timeline displays up to 32 recent retained entries and observed leadership transitions. Reopen it to refresh the playback buffer of up to 60 sampled stage changes. Polling can miss intermediate states.
+
+Performance samples commit deltas including no-ops. Percentiles use nearest rank over up to 512 successful client submissions including retries. Small samples and the archived CLI baseline cannot establish a performance improvement.
+
+Recovery lab needs CHOREO_TEST_MODE=1 and CHOREO_BIN pointing to a directory with choreoos-node and choreoos-cli. Start the desktop from a trusted repository root with Python 3 on PATH. The script kills and isolates only its own temporary processes. It runs to cleanup even when you leave the view.
+
+Workflows lists recent runs on choreolog-v1. Enter an ID to inspect progress, release a waiting performance or cancel a run. Verify recovery starts a quorum check at the observed commit floor. Only use this view with an isolated trusted Temporal service. The queue check prevents accidental cross-queue actions and does not authenticate users.

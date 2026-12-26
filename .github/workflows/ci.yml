@@ -270,6 +270,23 @@ jobs:
           python3 scripts/tests/workflow_recovery.py build/management/cpp-runtime \
             dotnet-dashboard/src/ChoreoOS.TemporalWorker/bin/Release/net8.0/ChoreoOS.TemporalWorker.dll
 
+      - name: Render Avalonia and exercise Studio, failover and worker recovery
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP:$PATH"
+          dotnet build dotnet-dashboard/ChoreoOS.sln -c Release
+          dotnet run --project dotnet-dashboard/tests/ChoreoOS.DashboardSmoke -c Release --no-build -- \
+            build/management/cpp-runtime "$RUNNER_TEMP/screens" \
+            dotnet-dashboard/src/ChoreoOS.TemporalWorker/bin/Release/net8.0/ChoreoOS.TemporalWorker.dll
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-frames
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: error
+
   api-audit:
     runs-on: ubuntu-latest
     steps:
