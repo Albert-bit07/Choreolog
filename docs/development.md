@@ -19,13 +19,20 @@ The current MSVC toolchain is sufficient for the first C++20 milestone. Moving
 to a newer compiler remains desirable before advanced concurrency and
 cross-platform compatibility work.
 
-## Pending local tools and platform notes
+## Product toolchain
 
-The original development workstation had a .NET runtime but no .NET SDK when this note was written. Its .NET 10 SDK installation attempt failed due to insufficient disk space and a later retry was canceled. This is **historical workstation state**, not a verified statement about the current machine or CI. The generated C# management client is already in the repository; the Avalonia dashboard and Temporal Worker remain separate future work. Consult the current CI workflow for runner-provided SDKs and compilers.
+The [desktop solution](../dotnet-dashboard/) uses .NET 8. Install CMake 3.28+, Ninja, a C++20 compiler and vcpkg at the builtin baseline in vcpkg.json. The Linux management job installs system gRPC and protobuf development packages. Its configure and build steps are reproduced below for a bootstrapped VCPKG_ROOT.
 
-Docker Desktop or another supported container runtime is deferred until the
-Temporal milestone. That stack lives under `temporal/` and never stores
-authoritative ChoreoOS node state.
+```sh
+cmake -S . -B build/management -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DCHOREOOS_BUILD_MANAGEMENT_API=ON -DCHOREOOS_BUILD_TESTS=OFF -DCHOREOOS_BUILD_BENCHMARKS=OFF
+cmake --build build/management --target choreoos-node choreoos-cli choreoos-management
+dotnet build dotnet-dashboard/ChoreoOS.sln -c Release
+python3 scripts/demo/desktop.py build/management/cpp-runtime --check
+```
+
+The final command requires Temporal CLI 1.11.0 on PATH. Remove --check to open Avalonia. The [Docker alternative](../deploy/) separates workflow history from replica storage. See [acceptance boundaries](product-status.md) for current limitations.
 
 ## Configure, build, and test
 

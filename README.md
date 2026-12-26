@@ -13,7 +13,7 @@ Independently built by **Albert Mejooli**, a Computer Science and Business stude
 - **Protect consistency:** committed-prefix protection, retry receipts and deterministic state hashes; failure behavior is covered by focused tests, not by an unrestricted fault-tolerance claim.
 - **Explore internals:** selectable legacy and transition-core runtimes, bounded transport queues, optional certificate-bound peer mTLS, and a separate management gateway.
 
-**Start here:** [60–120 second guided demo and recording script](docs/demo.md) · [Engineering overview](docs/project-overview.md) · [Protocol](docs/protocol.md) · [Build and test](docs/development.md)
+**Start here:** [60–120 second guided demo and recording script](docs/demo.md) · [Product status](docs/product-status.md) · [Engineering overview](docs/project-overview.md) · [Protocol](docs/protocol.md) · [Build and test](docs/development.md)
 
 **Stack:** C++20, CMake, Boost.Asio, OpenSSL, GoogleTest, TCP; optional gRPC management service and generated C#/.NET client. The [Avalonia desktop](dotnet-dashboard/) and [Temporal worker](dotnet-dashboard/src/ChoreoOS.TemporalWorker/) run separately. See [startup and recovery](deploy/) and the [recording guide](dotnet-dashboard/tests/).
 

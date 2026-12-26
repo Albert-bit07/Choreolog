@@ -1,6 +1,6 @@
 
 
-> December 2026. This is a planning record. For implemented behavior see [runtime paths](docs/protocol.md#two-paths-through-a-node), [recovery checks](docs/recovery-evidence.md) and [process measurements](results/tcp/README.md). Historical checklist entries retain their original scope.
+> See [product status](docs/product-status.md) for current acceptance and remaining gates. This is a planning record. For implemented behavior see [runtime paths](docs/protocol.md#two-paths-through-a-node), [recovery checks](docs/recovery-evidence.md) and [process measurements](results/tcp/README.md). Historical checklist entries retain their original scope.
 This checklist implements `PLAN.md` in correctness-first order. Finish each exit criterion before beginning the next milestone. Record randomized seeds and retain raw benchmark data.
 
 ## Milestone 0 — Replace the obsolete scaffold
@@ -609,7 +609,7 @@ Exit criterion: demonstrations clearly identify whether recovery came from C++ r
 - Rich choreography editing
 - Production authentication and authorization
 
-## Current implementation status (October 2026)
+## Historical implementation status (October 2026)
 
 - Milestones 0–5 provide a tested C++ state machine, WAL/snapshots, three-node replication, Raft-like elections, deterministic simulation and fault/property tests. PR #3 added coverage for all three two-versus-one partitions, superseding the older Step 27 note below. Green seeds and CI jobs are bounded evidence, not formal proofs.
 - Milestone 7 has a loopback C++ gRPC management gateway and generated C# client. The Avalonia dashboard is not yet complete. Temporal orchestration and cross-layer tests are planned, not implemented end-to-end.

@@ -1,6 +1,6 @@
 # ChoreoOS — Project Plan
 
-> December 2026. This is a planning record. For implemented behavior see [runtime paths](docs/protocol.md#two-paths-through-a-node), [recovery checks](docs/recovery-evidence.md) and [process measurements](results/tcp/README.md). Historical checklist entries retain their original scope.
+> See [product status](docs/product-status.md) for current acceptance and remaining gates. This is a planning record. For implemented behavior see [runtime paths](docs/protocol.md#two-paths-through-a-node), [recovery checks](docs/recovery-evidence.md) and [process measurements](results/tcp/README.md). Historical checklist entries retain their original scope.
 
 ## 1. Mission
 
