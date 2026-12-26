@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '16 3 * * *'
 
 # One in-flight run per branch. A new push cancels the previous one.
 concurrency:
@@ -44,6 +47,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       # Ninja on windows-latest otherwise finds MinGW first. vcpkg's
       # x64-windows GoogleTest is built with MSVC, so the test binary must
@@ -138,6 +143,52 @@ jobs:
       - name: Test
         run: ctest --test-dir build/ci --output-on-failure --timeout 240
 
+
+      - name: Sample real-process faults and Release TCP performance
+        if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request')
+        shell: bash
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          rounds=1
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            rounds=30
+          fi
+          bash scripts/tests/soak.sh build/ci/cpp-runtime reports/faults "$rounds"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            # Compare against the PR base even for shallow merge checkouts.
+            if git diff --quiet HEAD^1 HEAD -- scripts/cluster_tcp.py scripts/tests/soak.sh .github/workflows/ci.yml; then exit 0; fi
+          fi
+          test "$(uname -m)" = x86_64
+          sudo apt-get update
+          sudo apt-get install -y g++-14
+          cmake -S . -B build/perf -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$CHOREOOS_VCPKG/scripts/buildsystems/vcpkg.cmake" \
+            -DCHOREOOS_BUILD_TESTS=OFF -DCHOREOOS_BUILD_BENCHMARKS=OFF
+          cmake --build build/perf --parallel 2 --target choreoos-node choreoos-cli
+          {
+            git rev-parse HEAD
+            echo "PR head ${{ github.event.pull_request.head.sha }}"
+            uname -a
+            lscpu
+            free -h
+            findmnt -T /tmp -o FSTYPE
+            g++-14 --version
+            cmake --version
+            echo "Three loopback processes, fixed legacy leader, Sync WAL and metadata, CLI included"
+          } | tee reports/host.txt
+          python3 scripts/cluster_tcp.py build/perf/cpp-runtime --runs 3 --count 200 > reports/baseline.jsonl
+          for gap in 50 200 500; do
+            python3 scripts/cluster_tcp.py build/perf/cpp-runtime --runs 3 --gap --count "$gap" > "reports/gap-$gap.jsonl"
+          done
+          python3 -c 'import json,glob; [print(f,{k:v for k,v in json.loads(r).items() if k!="latency_ms"}) for f in glob.glob("reports/*.jsonl") for r in open(f)]'
+
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux' && hashFiles('reports/**') != ''
+        with:
+          name: process-evidence
+          path: reports/
 
   management-api:
     runs-on: ubuntu-latest
