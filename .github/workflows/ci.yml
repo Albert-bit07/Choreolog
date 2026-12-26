@@ -50,6 +50,15 @@ jobs:
         with:
           fetch-depth: 2
 
+      - name: Check optimized WAL with GCC 15
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=()
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then base=(HEAD^1); fi
+          CXX=g++-15 bash scripts/tests/wal_release.sh "${base[@]}"
+
       # Ninja on windows-latest otherwise finds MinGW first. vcpkg's
       # x64-windows GoogleTest is built with MSVC, so the test binary must
       # be compiled with cl or the testing:: symbols never resolve.
