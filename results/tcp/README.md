@@ -23,3 +23,21 @@ Nearest ranks, ceil(p × n). See baseline.jsonl for all 600 measurements. The de
 The scheduled and manually dispatched CI workflow runs 30 paired election seeds, followed by a separate Release build for three baseline runs and follower gaps of 50, 200 and 500. Download process-evidence for the host, revision, raw samples, convergence and process logs. Shared runner performance varies with neighbours and storage. Compare within a matched host and workload. Pull requests exercise one paired seed and build Release measurements only when the workflow, soak script or benchmark changes. The fault runs use the Debug test build and exercise one fixed disruption pattern with different election timing. A passing sample is insufficient to switch default backends.
 
 The Release measurement target selects GCC 14 explicitly. GCC 15 on ubuntu-26.04 diagnosed a potentially uninitialized string during an inlined event variant copy in wal.cpp at -O3 (run 51991418222). That build yielded no benchmark samples. The diagnostic remains unresolved. The primary Debug build still uses the runner default compiler, and warnings remain fatal in both builds.
+
+### x86 Linux observation
+
+[Job 160763288978](https://github.com/Albert-bit07/Choreolog/actions/runs/51995494564/job/160763288978) built the PR test merge c48abf0f2c88447f5920441e9c901a976113f40f for head af2c454. Ubuntu 26.04, x86_64, Intel Xeon 6975P-C, four logical CPUs, 15 GiB RAM, ext4, kernel 7.0.0-1021-aws, GCC 14.3.0 and CMake 4.5.1. Same loopback CLI and sync policy described above. Three 200-write baseline trials converged at index 211 and hash 5a456234957cd813.
+
+|Run|p50 ms|p95 ms|p99 ms|writes/s|sample variance ms²|
+|---|---:|---:|---:|---:|---:|
+|1|1.990|3.055|3.228|474.87|0.140|
+|2|1.935|2.955|3.041|496.14|0.093|
+|3|1.929|2.993|3.062|475.57|0.171|
+
+|Missed entries|Restart to observed convergence, ms in trial order|Median ms|
+|---:|---|---:|
+|50|56.905, 8.668, 9.048|9.048|
+|200|28.476, 42.325, 43.621|42.325|
+|500|67.621, 100.336, 74.851|74.851|
+
+These intervals include process launch and convergence polling. The slow first 50-entry trial remains in the data. Three observations per gap cannot distinguish scheduler jitter from storage or protocol costs. Hardware and client startup differ from macOS. No cross-host speedup claim. [Per-run summaries](linux-summary.jsonl) preserve the printed job results. [Raw CI samples](https://github.com/Albert-bit07/Choreolog/actions/runs/51995494564/artifacts/17930627115) are subject to artifact retention.

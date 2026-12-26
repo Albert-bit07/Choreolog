@@ -1,5 +1,29 @@
 # Agent progress ledger
 
+## Integrated product checkpoint · product/evidence on product/split-reads
+
+All six accepted merge trees matched their approved heads. VERIFIED main through #90 from the job logs, including 302 Linux tests, 302 Windows tests and 300 sanitizer tests on each commit. #91 merged with the exact reviewed tree. Check the linked push run for its final result. No later draft is included in this main checkpoint.
+
+|PR / product branch|Reviewed head|Main|Push run|
+|---|---|---|---|
+|#86 elections|f55d388|8c836e7|[50868667926](https://github.com/Albert-bit07/Choreolog/actions/runs/50868667926)|
+|#87 quorum-reads|8916fba|841b5c3|[51725680462](https://github.com/Albert-bit07/Choreolog/actions/runs/51725680462)|
+|#88 management-tls|d77c03d|16104b1|[51991247849](https://github.com/Albert-bit07/Choreolog/actions/runs/51991247849)|
+|#89 temporal|e57be16|f83367a|[51992163355](https://github.com/Albert-bit07/Choreolog/actions/runs/51992163355)|
+|#90 control-plane|576f325|f3fca04|[51995560445](https://github.com/Albert-bit07/Choreolog/actions/runs/51995560445)|
+|#91 deployment|5d60b0b|46a0588|[51996313245](https://github.com/Albert-bit07/Choreolog/actions/runs/51996313245)|
+
+VALIDATED Linux desktop failover at index 10 and worker recovery with duplicate receipt 11. Docker deployment run 51991202752 exercised a PostgreSQL-backed RecoveryWorkflow and observed index 1, hash 2450f3aad41a632b on all replicas. This supersedes local-only limitations for that probe. The native disposable launcher passed a second readiness check.
+
+#92 product/nightly af2c454 passed CI 51995494564 after selecting GCC 14 for Release. See [Linux measurements](../results/tcp/README.md). GCC 15 optimized WAL build diagnostic remains open. #93 product/split-reads b397c0f passed the Linux management job in 51995723026 with both role matrices and explicit minority refusals. #92 and #93 remain separate from the main checkpoint above.
+
+[Acceptance matrix](product-status.md) reconciles the older planning documents. DEFERRED default migration, durable receipt expiry, exhaustive simulated lost writes, native cross-platform visual acceptance and server tracing. No dashboard or deployment result removes these gates.
+
+**Next three actions**
+1. Verify outstanding push and draft checks before any further integration.
+2. Investigate the GCC 15 Release event-copy warning without disabling strict warnings.
+3. Test a versioned retry fence and snapshot recovery before introducing any receipt eviction.
+
 ## Public reads across a live split · product/split-reads on #92
 
 TESTED two local process runs with a real TCP partition. The stricter run required both minority RPCs to report a barrier refusal via trailing metadata. The isolated former leader retained index 5, majority state and events reached 7, and all nodes healed at hash 28b77a987cb9301a with four original retry indexes. The role matrix passed locally with test mode off and on. This extends the bounded history evidence without proving arbitrary histories. #92 product/nightly a3e0ffc CI 51991418222 pending.
