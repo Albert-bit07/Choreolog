@@ -256,6 +256,20 @@ jobs:
         run: |
           bash scripts/tests/management_tls.sh "$PWD/build/management/cpp-runtime/choreoos-node" "$PWD/build/management/cpp-runtime/choreoos-management"
 
+      - name: Interrupt and recover Temporal workflows
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/temporalio/cli/releases/download/v1.11.0/temporal_cli_1.11.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/cli.tar.gz"
+          echo "aa4f18975ef08c367052549568e06f94038a6c3755c4581fa1556f5eb62fa24f  $RUNNER_TEMP/cli.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cli.tar.gz" -C "$RUNNER_TEMP" temporal
+          export PATH="$RUNNER_TEMP:$PATH"
+          cmake --build build/management --target choreoos-cli
+          dotnet build dotnet-dashboard/src/ChoreoOS.TemporalWorker -c Release
+          python3 scripts/tests/workflow_recovery.py build/management/cpp-runtime \
+            dotnet-dashboard/src/ChoreoOS.TemporalWorker/bin/Release/net8.0/ChoreoOS.TemporalWorker.dll
+
   api-audit:
     runs-on: ubuntu-latest
     steps:

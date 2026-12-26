@@ -1,5 +1,12 @@
 # Agent progress ledger
 
+**VALIDATED locally · product/temporal** (source 36adf53, base product/management-tls). Real worker and independent CLI SQLite dev server. The interruption fixture passed after worker and server restart, leader death and quorum loss. Rehearsal and performance replays kept both indexes. Cancellation and release signal passed. See results/demo/workflow-recovery.txt. PostgreSQL Compose and a distributed Temporal outage remain untested.
+
+**Next three actions**
+1. Verify the exact PR head including worker build.
+2. Connect the Avalonia views to actual cluster and Temporal state.
+3. Exercise a clean checkout and deployment in a Docker-capable environment.
+
 **TESTED locally · product/management-tls** (source a8f301a, base product/quorum-reads). C++ mutual TLS gateway and Python authorization matrix passed with test mode off and on. .NET certificate run BLOCKED locally by macOS temporary keychain creation. Linux workflow includes the .NET check. Plain local commands and direct TCP still require a trusted workstation. Certificate rotation and revocation remain open.
 
 **Next three actions**
