@@ -1,0 +1,23 @@
+name: Deployment
+on:
+  pull_request:
+    paths: ['deploy/**', 'temporal/**', '.github/workflows/deployment.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * *'
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      COMPOSE_FILE: temporal/docker-compose.yml:deploy/stack.yml
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: sh deploy/check.sh
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down

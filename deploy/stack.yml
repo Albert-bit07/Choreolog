@@ -1,0 +1,90 @@
+# Use as the second Compose file after temporal/docker-compose.yml.
+x-runtime: &runtime
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+    target: runtime
+  network_mode: service:loopback
+  restart: on-failure
+  depends_on:
+    loopback:
+      condition: service_started
+
+services:
+  loopback:
+    image: busybox:1.37
+    command: ["tail", "-f", "/dev/null"]
+    networks: [temporal]
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: worker
+    network_mode: service:loopback
+    restart: on-failure
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-choreoos}
+      CHOREO_PORTS: 7401,7402,7403
+    depends_on:
+      temporal-namespace:
+        condition: service_completed_successfully
+      gateway1:
+        condition: service_started
+      gateway2:
+        condition: service_started
+      gateway3:
+        condition: service_started
+
+  node1:
+    <<: *runtime
+    command: ["choreoos-node", "/etc/choreo/1.conf"]
+    volumes: ["data1:/data"]
+    healthcheck:
+      test: ["CMD", "choreoos-cli", "--output", "json", "status", "--leader", "127.0.0.1:7301"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  gateway1:
+    <<: *runtime
+    command: ["choreoos-management", "7301", "7401"]
+    depends_on:
+      node1:
+        condition: service_healthy
+
+  node2:
+    <<: *runtime
+    command: ["choreoos-node", "/etc/choreo/2.conf"]
+    volumes: ["data2:/data"]
+    healthcheck:
+      test: ["CMD", "choreoos-cli", "--output", "json", "status", "--leader", "127.0.0.1:7302"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  gateway2:
+    <<: *runtime
+    command: ["choreoos-management", "7302", "7402"]
+    depends_on:
+      node2:
+        condition: service_healthy
+
+  node3:
+    <<: *runtime
+    command: ["choreoos-node", "/etc/choreo/3.conf"]
+    volumes: ["data3:/data"]
+    healthcheck:
+      test: ["CMD", "choreoos-cli", "--output", "json", "status", "--leader", "127.0.0.1:7303"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  gateway3:
+    <<: *runtime
+    command: ["choreoos-management", "7303", "7403"]
+    depends_on:
+      node3:
+        condition: service_healthy
+
+volumes:
+  data1:
+  data2:
+  data3:
