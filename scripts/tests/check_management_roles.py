@@ -1,0 +1,80 @@
+"""Run with generated Python gRPC stubs and temporary fixtures from management_tls.sh."""
+from contextlib import ExitStack, closing
+from pathlib import Path
+import os
+import socket
+import subprocess
+import sys
+import grpc
+import choreoos_management_pb2 as api
+import choreoos_management_pb2_grpc as services
+
+
+def require_denied(fn, expected=grpc.StatusCode.PERMISSION_DENIED):
+    try:
+        fn()
+    except grpc.RpcError as error:
+        if error.code() != expected:
+            raise
+    else:
+        raise AssertionError("unexpected access")
+
+
+def test(node, gateway, root, enabled):
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(closing(socket.socket())) for _ in range(2)]
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        ports = [str(s.getsockname()[1]) for s in sockets]
+        data = root / str(enabled)
+        config = root / "node.conf"
+        config.write_text(f"id: n\nleader: n\ndata: {data}\nlisten: 127.0.0.1:{ports[0]}\n"
+                          f"test_mode: {str(enabled).lower()}\n")
+        for sock, args in zip(sockets, [[node, config], [gateway, *ports]]):
+            sock.close()
+            child = stack.enter_context(subprocess.Popen(args))
+            stack.callback(child.kill)
+        for name in ("reader", "client", "operator", "unknown", "ambiguous", None):
+            def pem(file):
+                return (root / file).read_bytes()
+            credentials = grpc.ssl_channel_credentials(
+                pem("server-ca.pem"), pem(name+".key") if name else None,
+                pem(name+".pem") if name else None)
+            channel = stack.enter_context(grpc.secure_channel("127.0.0.1:"+ports[1], credentials))
+            client = services.ChoreoManagementStub(channel)
+
+            def status():
+                return client.GetNodeStatus(api.GetNodeStatusRequest(), timeout=3)
+            if name is None:
+                require_denied(status, grpc.StatusCode.UNAVAILABLE)
+                continue
+            grpc.channel_ready_future(channel).result(timeout=10)
+            if name in ("unknown", "ambiguous"):
+                require_denied(status)
+                continue
+            if status().node_id != "n":
+                raise AssertionError("wrong node")
+            request = api.SubmitCommandRequest(operation_id="create",
+                canonical_command="schema=1;type=CREATE_CHOREOGRAPHY;cmd=create;choreo=opening;"
+                                  "tick=0;width=20000;depth=12000;overlap=forbidden;travel=5000")
+            if name == "reader":
+                require_denied(lambda: client.SubmitCommand(request, timeout=4))
+            else:
+                result = client.SubmitCommand(request, timeout=4)
+                if not result.committed or result.duplicate != (name == "operator"):
+                    raise AssertionError(result)
+
+            def heal():
+                return client.InjectTestFault(api.InjectTestFaultRequest(
+                    fault=api.InjectTestFaultRequest.HEAL_PEERS), timeout=3)
+            if enabled and name == "operator":
+                if not heal().applied:
+                    raise AssertionError("operator denied in test mode")
+            else:
+                require_denied(heal)
+        print("PASS management role matrix, test_mode =", enabled)
+
+
+if __name__ == "__main__":
+    for mode in (False, True):
+        test(*sys.argv[1:], Path(os.environ["CHOREO_MANAGEMENT_TLS_DIR"]), mode)

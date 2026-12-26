@@ -251,6 +251,11 @@ jobs:
 
 
   
+      - name: Verify authenticated management and client failover
+        shell: bash
+        run: |
+          bash scripts/tests/management_tls.sh "$PWD/build/management/cpp-runtime/choreoos-node" "$PWD/build/management/cpp-runtime/choreoos-management"
+
   api-audit:
     runs-on: ubuntu-latest
     steps:

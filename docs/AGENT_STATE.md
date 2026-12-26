@@ -1,5 +1,12 @@
 # Agent progress ledger
 
+**TESTED locally · product/management-tls** (source a8f301a, base product/quorum-reads). C++ mutual TLS gateway and Python authorization matrix passed with test mode off and on. .NET certificate run BLOCKED locally by macOS temporary keychain creation. Linux workflow includes the .NET check. Plain local commands and direct TCP still require a trusted workstation. Certificate rotation and revocation remain open.
+
+**Next three actions**
+1. Inspect Linux .NET certificate run and exact-head checks.
+2. Exercise durable worker recovery against transition quorum reads.
+3. Keep deployment listeners private and verify the raw node trust boundary.
+
 **TESTED locally · product/quorum-reads** (source cdb1cb4, base product/elections). Transition-only strong state and event requests, C# routing, minority refusal, seed-721 projected history and negative stale mutation passed. 302 local CTests passed. Default reads stay local. A live partitioned former leader under the public RPC still needs a dedicated test. No full-history proof.
 
 **Next three actions**

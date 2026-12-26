@@ -18,7 +18,33 @@ choreoos-management <node-tcp-port> <management-grpc-port>
 ```
 
 The gateway connects only to `127.0.0.1:<node-tcp-port>` and binds to
-`127.0.0.1:<management-grpc-port>` using insecure, local-only gRPC.
+`127.0.0.1:<management-grpc-port>` using local gRPC. With no TLS settings, only use
+on a trusted workstation. Plaintext gRPC accepts reads and command submissions
+but always denies fault injection.
+
+## Local mutual TLS
+
+Set CHOREO_MANAGEMENT_TLS_DIR on the gateway to a private directory containing
+server.pem, server.key and clients-ca.pem. The server certificate needs the
+127.0.0.1 IP SAN. Set CHOREO_CLIENT_TLS_DIR on the .NET client to a separate
+directory with client.pem, client.key and server-ca.pem. Never commit these
+files. Configure both sides together. Missing files in configured directories
+are fatal. Use dedicated CAs and issue exactly one SAN per client.
+
+|Client identity|Access|
+|---|---|
+|reader.choreolog.test|Inspect state, events, metrics, health and recovery|
+|writer.choreolog.test|Inspect and submit|
+|operator.choreolog.test|Inspect, submit and call test faults when the node explicitly enables test_mode|
+
+The test PKI is ephemeral. This implementation lacks revocation, hot rotation
+and rate limiting. The native node protocol is a separate trusted-host boundary.
+Gateway authentication cannot protect direct raw node connections. Keep test
+mode disabled outside a disposable isolated development cluster. Never publish
+the raw TCP listener. Run scripts/tests/management_tls.sh with the two binary
+paths after building ClusterSmoke in Release. Add roles as the third argument
+with grpcio-tools installed for the Python authorization matrix.
+
 **Do not expose either endpoint to an untrusted network.** Production
 remote access needs mutual TLS, authorization, and request-size/rate policies.
 
@@ -45,9 +71,8 @@ dotnet build dotnet-dashboard/src/ChoreoOS.Client/ChoreoOS.Client.csproj
   committed command count, though the serialized snapshot is much smaller
   than full event history. Restore/retry semantics depend on an unchanged
   canonical command/event schema.
-- `GetState` and `GetNodeStatus` query the C++ node. A leader's state is
-  authoritative for its locally applied log, but **is not a linearizable
-  quorum-confirmed read**. A follower's state is diagnostic only.
+- `GetState` and `GetNodeStatus` query the C++ node. Default reads are local.
+  See [quorum reads](../../docs/raft-read-barriers.md) for explicit consistency. A follower's state is diagnostic only.
 - `ListEvents` pages committed log events only, with a 128-event maximum.
   Requests for compacted history return an out-of-range error; clients must
   bootstrap from a snapshot instead. A page is a local observation and may
