@@ -1,5 +1,14 @@
 # Agent progress ledger
 
+## Public reads across a live split · product/split-reads on #92
+
+TESTED two local process runs with a real TCP partition. The stricter run required both minority RPCs to report a barrier refusal via trailing metadata. The isolated former leader retained index 5, majority state and events reached 7, and all nodes healed at hash 28b77a987cb9301a with four original retry indexes. The role matrix passed locally with test mode off and on. This extends the bounded history evidence without proving arbitrary histories. #92 product/nightly a3e0ffc CI 51991418222 pending.
+
+**Next three actions**
+1. Check Linux protocol refusals and the mTLS role matrix.
+2. Verify all approved main pushes and pending draft checks.
+3. Reconcile storage, retention and migration gates against current evidence.
+
 ## Timing variation and host evidence · product/nightly on #91
 
 TESTED both backends with seeds 18, 49 and 80 on macOS. All six real-process kill, re-election, partition, heal and receipt runs converged at index 7, hash 28b77a987cb9301a. A 50-entry TCP gap smoke also passed. IMPLEMENTED nightly CI artifact collection for 30 paired seeds and Release x86 Linux samples. No inference about general safety or backend parity.

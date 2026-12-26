@@ -92,3 +92,7 @@ Neither the existing TLA+ model nor the v1 trace contract models read rounds.
 The v1 serializer refuses read actions and active read state. Diagnostic action
 names are not evidence of refinement. No model checking or machine-checked
 production refinement claim is added by this change.
+
+### Live partition regression
+
+The management CI job generates Python stubs and runs scripts/tests/split_reads.py. The election fixture cuts both directions between a former leader and its peers while leaving management accessible. After a majority write, the isolated node must return an older local state both before and after the two strong calls. GetState and ListEvents must each refuse the strong request with protocol metadata. Connection loss alone fails this check. The majority must confirm LINEARIZABLE, reach at least the write index, return the receipt hash and expose the event at that index. Healing still has to satisfy the existing convergence and four retry assertions. This checks one adversarial history under process isolation.

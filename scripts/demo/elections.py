@@ -9,7 +9,7 @@ import tempfile
 import time
 
 
-async def exercise(binary, engine, seed=18):
+async def exercise(binary, engine, seed=18, probe=None):
     start = time.monotonic()
     procs, servers, links = {}, {}, {}
     isolated = None
@@ -163,10 +163,13 @@ async def exercise(binary, engine, seed=18):
             log("isolated", node=second)
             third, state = await observe([i for i in ids if i != second], c,
                                          min_term=state["term"]+1)
-            d, _ = await write(third, 3)
+            d, majority_hash = await write(third, 3)
             minority = json.loads(await cli(second, "status"))
             if d <= c or minority["commit"] >= d:
                 raise RuntimeError(minority)
+            if probe:
+                await asyncio.to_thread(probe, ports[second], ports[third], d, majority_hash)
+                log("split_reads_checked", index=d, hash=majority_hash)
             isolated = None
             log("healed", minority_index=minority["commit"])
             leader, state = await observe(ids, d, True)
