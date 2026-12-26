@@ -38,6 +38,11 @@ internal sealed class Operations(ChoreoClusterClient cluster)
             return new Receipt(cue.OperationId, reply.CommittedIndex, reply.StateHash,
                 reply.Duplicate, context.Info.Attempt);
         }
+        catch (Grpc.Core.RpcException e) when (e.Trailers.Any(t =>
+            t.Key == "choreoos-error-code" && t.Value == "ReceiptExpired"))
+        {
+            throw new ApplicationFailureException(e.Status.Detail, "ReceiptExpired", true);
+        }
         catch (Grpc.Core.RpcException e) when (e.StatusCode is StatusCode.AlreadyExists or
             StatusCode.InvalidArgument or StatusCode.PermissionDenied or StatusCode.Unauthenticated)
         {

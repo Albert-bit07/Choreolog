@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Outcome retention · storage/receipt-window on #96
+
+VERIFIED main #95 at 22391e8, push 52004223640, 302 Linux, 302 Windows and 300 sanitizer tests. #96 fix/gcc15-wal b8f8561 Linux job 160793080724 reproduced the GCC 15.2 parent warning and compiled the revised WAL under identical strict flags.
+
+High-risk snapshot-state v4, [retention contract](receipt-retention.md). Outcomes expire after 256 applied positions. Exact ID tombstones prevent replay. They still grow with opaque keys. Local regression tests first observed 262 outcomes and old retries succeeding, then passed with expiry, v3 upgrade, staged commits, snapshot transfer, compaction and restart. TESTED 306/306 Apple Clang Release and 306/306 ASan+UBSan. The authenticated gateway returned ReceiptExpired for index 1 and duplicate index 2 at commit 257. The .NET Release build, roles in both modes and worker interruption fixture passed. Existing macOS dependency shim remains in use. No production stores upgraded.
+
+**Next three actions**
+1. Check exact-head CI and review v4 upgrade boundaries.
+2. Exercise loss of unsynced bytes and directory replacements.
+3. Validate paired fault schedules with independent prefix and receipt checks.
+
 ## Optimized WAL copy · fix/gcc15-wal
 
 High-risk ownership change. #95 ef30c4e merged as 22391e8, matching the reviewed tree. Push run 52004223640 pending at branch creation. GCC 15 diagnosed an inlined variant copy in wal.cpp during Release run 51991418222. Construct the active payload directly for append and lookup, and move a successfully decoded record on load. Disk bytes and sync-before-publication order are unchanged.

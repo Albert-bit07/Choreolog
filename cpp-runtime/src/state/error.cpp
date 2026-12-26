@@ -84,6 +84,8 @@ const char* error_code_name(ErrorCode code) noexcept {
       return "ProtocolError";
     case ErrorCode::CommandConflict:
       return "CommandConflict";
+    case ErrorCode::ReceiptExpired:
+      return "ReceiptExpired";
     case ErrorCode::OutcomeUnavailable:
       return "OutcomeUnavailable";
   }
