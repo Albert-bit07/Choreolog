@@ -1,6 +1,8 @@
 #include "choreoos/storage/wal.hpp"
 
 #include <fstream>
+#include <utility>
+#include <variant>
 
 #include "choreoos/state/store.hpp"
 #include "choreoos/storage/crc32.hpp"
@@ -18,6 +20,16 @@ constexpr std::size_t kRecordPrefix = 28;
 using choreoos::state::Error;
 using choreoos::state::ErrorCode;
 using choreoos::state::Result;
+
+// Construct the active alternative directly. GCC 15 at -O3 diagnoses a
+// possibly uninitialized string in the generated variant copy constructor.
+// Keep the aggregate decomposition exhaustive if the event format changes.
+choreoos::state::Event owned_event(const choreoos::state::Event& event) {
+  const auto& [id, command, show, type, version, tick, index, term, payload] = event;
+  auto owned =
+      std::visit([](const auto& value) -> choreoos::state::EventPayload { return value; }, payload);
+  return {id, command, show, type, version, tick, index, term, std::move(owned)};
+}
 
 Error corrupt(const std::string& detail) { return Error{ErrorCode::StoreError, detail}; }
 
@@ -84,7 +96,7 @@ Result<void> WriteAheadLog::append(const choreoos::state::Event& event, Durabili
     stats_.flush_ns += elapsed;
   }
   ++stats_.appends;
-  events_.push_back(event);
+  events_.push_back(owned_event(event));
   const auto previous = record_ends_.empty() ? kFileHeaderBytes : record_ends_.back();
   record_ends_.push_back(previous + record.size());
   return {};
@@ -137,7 +149,7 @@ Result<std::string> encode_wal(const std::vector<choreoos::state::Event>& events
 Result<choreoos::state::Event> WriteAheadLog::at(choreoos::state::LogIndex index) const {
   for (const auto& event : events_) {
     if (event.index == index) {
-      return event;
+      return owned_event(event);
     }
   }
   return corrupt("log index was not found");
@@ -213,7 +225,7 @@ Result<void> WriteAheadLog::load() {
         event.value().term.value() != read_u64(file, offset + 12)) {
       return corrupt("write-ahead envelope does not match its payload");
     }
-    events_.push_back(event.value());
+    events_.push_back(std::move(event.value()));
     offset += total;
     good_end = offset;
     record_ends_.push_back(good_end);

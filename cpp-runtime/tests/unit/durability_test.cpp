@@ -44,6 +44,54 @@ std::filesystem::path fresh_dir(const char* name) {
   return dir;
 }
 
+TEST(DurabilityTest, AllPayloadsSurviveWalOwnershipAndLookup) {
+  const auto dir = fresh_dir("choreoos-wal-variants");
+  std::filesystem::create_directories(dir);
+  const auto file = dir / "wal.bin";
+  const auto alice = dancer("alice-with-a-long-identifier");
+  const auto intro = CueId::parse("intro-with-a-long-identifier").value();
+  std::vector<std::string> expected;
+  {
+    auto log = storage::WriteAheadLog::open(file);
+    ASSERT_TRUE(log);
+    Engine engine;
+    auto append = [&](const Command& command) {
+      auto result = engine.submit(command);
+      ASSERT_TRUE(result);
+      auto& event = result.value().event;
+      expected.push_back(canonical_event(event));
+      ASSERT_TRUE(log.value().append(event, storage::Durability::Sync));
+      event.payload = RemoveDancerPayload{dancer("replacement")};
+      EXPECT_EQ(canonical_event(log.value().events().back()), expected.back());
+    };
+    append(create_command());
+    append(add_command(alice.value(), 1000));
+    append(add_command("bob", 2000));
+    append(add_command("carol", 3000));
+    append({cmd("formation"), show_id(), CommandType::DefineFormation, 1, count(1),
+            FormationPayload{FormationId::parse("front").value(), {alice, dancer("bob")}}});
+    append({cmd("music"), show_id(), CommandType::TriggerMusicCue, 1, count(2),
+            CuePayload{intro, std::nullopt}});
+    append({cmd("lighting"), show_id(), CommandType::TriggerLightingCue, 1, count(3),
+            CuePayload{CueId::parse("go").value(), intro}});
+    append({cmd("remove"), show_id(), CommandType::RemoveDancer, 1, count(4),
+            RemoveDancerPayload{dancer("carol")}});
+  }
+  auto reopened = storage::WriteAheadLog::open(file);
+  ASSERT_TRUE(reopened);
+  ASSERT_EQ(expected.size(), 8u);
+  ASSERT_EQ(reopened.value().events().size(), expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    const auto& stored = reopened.value().events()[i];
+    auto copy = reopened.value().at(stored.index);
+    ASSERT_TRUE(copy);
+    EXPECT_EQ(canonical_event(copy.value()), expected[i]);
+    copy.value().payload = RemoveDancerPayload{dancer("replacement")};
+    EXPECT_EQ(canonical_event(stored), expected[i]);
+  }
+  std::filesystem::remove_all(dir);
+}
+
 TEST(DurabilityTest, ReopenPreservesHashAndMagic) {
   const auto dir = fresh_dir("choreoos-wal-reopen");
   std::string hash;

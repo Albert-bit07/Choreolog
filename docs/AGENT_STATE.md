@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Optimized WAL copy · fix/gcc15-wal
+
+High-risk ownership change. #95 ef30c4e merged as 22391e8, matching the reviewed tree. Push run 52004223640 pending at branch creation. GCC 15 diagnosed an inlined variant copy in wal.cpp during Release run 51991418222. Construct the active payload directly for append and lookup, and move a successfully decoded record on load. Disk bytes and sync-before-publication order are unchanged.
+
+TESTED on Apple Clang 21. All 303 Release and 303 ASan+UBSan tests passed, including the new five-payload append, mutation, reopen and lookup test, seeded properties and both process backends. Local builds used the existing dependency shim and nonfatal project warnings for platform-specific diagnostics. A standalone optimized WAL compile passed with all warnings fatal. GCC 15 is unavailable locally. CI compares parent and current translation units with identical strict flags. GCC 14 measurement selection remains independent.
+
+**Next three actions**
+1. Verify the GCC 15 parent diagnostic and strict optimized current build on Linux.
+2. Test retry expiry across staged batches, snapshot transfer and restart.
+3. Exercise lost writes and unsynced directory replacement during recovery.
+
 ## Verified main through #94
 
 **VERIFIED** [fa66f1efc7a0f7635a23f30310a37c987c33074b](https://github.com/Albert-bit07/Choreolog/commit/fa66f1efc7a0f7635a23f30310a37c987c33074b). Each merge had the preceding main and the approved head as parents. Each resulting tree matched its reviewed tree. The remaining patches stayed byte-for-byte identical after retargeting. All five jobs passed on each PR head and on each main push. Every push reported 302 passing tests on Linux, 302 on Windows and 300 under sanitizers. The preceding #91 push also passed all five checks.
