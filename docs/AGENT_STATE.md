@@ -398,3 +398,12 @@ open PR and branch ledgers only when idle can be established. If active/idle
 cannot be reliably determined, leave a reminder rather than run duplicate writers.
 The roadmap is not complete: T1-B mapping/model/migration, T1-C–F and later tiers
 remain unfinished. Stop/pause recurring checks once the whole roadmap is done.
+
+## Deployment preservation · deploy/preservation on main
+
+MERGED #97 from 501ca92 at ededb52 after five passing jobs in 52005572120. Parents, tree and #98–99 patches matched. Main push 52140948646 in progress. Independent deployment change on this main tree. Compose configuration, workflow YAML and Python syntax passed locally. This host lacks a Docker daemon. Only the dedicated Linux deployment job can verify the restart test here.
+
+**Next three actions**
+1. Inspect persisted workflow result and duplicate index in the deployment job.
+2. Confirm all three replicas match the post-restart quorum read.
+3. Review exact-head CI before seeking merge approval.
