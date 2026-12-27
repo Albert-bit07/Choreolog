@@ -140,6 +140,107 @@ TEST(SnapshotStateTest, EventLineWithInvalidFormationMemberIsRejectedNotDropped)
   EXPECT_FALSE(parse_event(damaged));
 }
 
+TEST(SnapshotStateTest, VersionThreeGoldenUpgradesWithoutRevivingExpiredOutcomes) {
+  const std::string domain =
+      "schema 1\ncreated 1\nchoreography opening\nstage 100000 100000\noverlap allowed\n"
+      "max_travel 5000\nlast_applied 257\nterm 3\n";
+  const std::string tail = "at 256\nreceipt-term 3\nr latest AAAAAAAAAAB\n";
+  const auto old = "snapshot-state 3\n" + domain + "r c-create AAAAAAAAAAA\n" + tail;
+  const auto golden = "snapshot-state 4\n" + domain + tail + "expired c-create\n";
+  auto upgraded = restore_state(old);
+  ASSERT_TRUE(upgraded);
+  EXPECT_EQ(snapshot_payload(upgraded.value()), golden);
+  auto reopened = restore_state(golden);
+  ASSERT_TRUE(reopened);
+  EXPECT_EQ(snapshot_payload(reopened.value()), golden);
+  EXPECT_EQ(resolve_receipt(reopened.value(), create_command()).error().code(),
+            ErrorCode::ReceiptExpired);
+  EXPECT_FALSE(restore_state(golden + "expired c-create\n"));
+  EXPECT_FALSE(restore_state(golden + "expired latest\n"));
+  EXPECT_FALSE(restore_state(golden + "applied c-create\n"));
+  EXPECT_FALSE(restore_state("snapshot-state 4\n" + domain + "r c-create AAAAAAAAAAA\n" + tail));
+}
+
+TEST(SnapshotStateTest, ExpiredRetryNeverReexecutesAfterCommitBatchOrRestore) {
+  Engine engine;
+  ASSERT_TRUE(engine.submit(create_command()));
+  ASSERT_TRUE(engine.submit(add_w(0)));
+  std::vector<Event> events;
+  for (int i = 0; i < 260; ++i) {
+    auto result = engine.submit(move_command(i * kDancers));
+    ASSERT_TRUE(result);
+    events.push_back(result.value().event);
+  }
+  Engine staged;
+  ASSERT_TRUE(staged.submit(create_command()));
+  ASSERT_TRUE(staged.submit(add_w(0)));
+  for (std::size_t offset = 0; offset < events.size(); offset += 10) {
+    auto batch =
+        staged.prepare_committed({events.begin() + static_cast<std::ptrdiff_t>(offset),
+                                  events.begin() + static_cast<std::ptrdiff_t>(offset + 10)});
+    ASSERT_TRUE(batch);
+    staged.publish_committed(std::move(batch.value()));
+  }
+  EXPECT_EQ(engine.state().receipts.size(), 256u);
+  EXPECT_EQ(snapshot_payload(staged.state()), snapshot_payload(engine.state()));
+  const auto bytes = snapshot_payload(engine.state());
+  EXPECT_EQ(bytes.find("snapshot-state 4\n"), 0u);
+  auto restored = restore_state(bytes);
+  ASSERT_TRUE(restored);
+  Engine recovered;
+  recovered.restore(std::move(restored.value()), engine.events());
+  EXPECT_EQ(snapshot_payload(recovered.state()), bytes);
+  for (auto* copy : {&engine, &staged, &recovered}) {
+    const auto before = state_hash(copy->state());
+    auto expired = copy->submit(move_command(3 * kDancers));
+    ASSERT_FALSE(expired);
+    EXPECT_STREQ(error_code_name(expired.error().code()), "ReceiptExpired");
+    auto oldest = copy->submit(move_command(4 * kDancers));
+    ASSERT_TRUE(oldest);
+    EXPECT_TRUE(oldest.value().duplicate);
+    EXPECT_EQ(oldest.value().event.index.value(), 7u);
+    auto conflict = move_command(4 * kDancers);
+    conflict.tick = MusicalTick::from_count(4).value();
+    EXPECT_EQ(copy->submit(conflict).error().code(), ErrorCode::CommandConflict);
+    EXPECT_EQ(state_hash(copy->state()), before);
+  }
+}
+
+TEST(SnapshotStateTest, ExpirationSurvivesCompactionTransferAndDiskRestart) {
+  const auto dir = fresh("choreoos-expiration-compact");
+  const auto peer = fresh("choreoos-expiration-peer");
+  StoreOptions options;
+  options.compact_log = true;
+  options.snapshot_every = 64;
+  {
+    auto store = FileEngine::open(dir, options);
+    ASSERT_TRUE(store);
+    ASSERT_TRUE(store.value().submit(create_command()));
+    ASSERT_TRUE(store.value().submit(add_w(0)));
+    for (int i = 0; i < 318; ++i) {
+      ASSERT_TRUE(store.value().submit(move_command(i * kDancers)));
+    }
+    ASSERT_TRUE(store.value().latest_snapshot());
+    ASSERT_EQ(store.value().latest_snapshot()->index.value(), 320u);
+    auto follower = FileEngine::open(peer, options);
+    ASSERT_TRUE(follower);
+    ASSERT_TRUE(follower.value().install_snapshot(*store.value().latest_snapshot()));
+  }
+  for (auto path : {dir, peer}) {
+    auto store = FileEngine::open(path, options);
+    ASSERT_TRUE(store);
+    EXPECT_TRUE(store.value().recovery().used_snapshot);
+    auto expired = store.value().submit(move_command(61 * kDancers));
+    ASSERT_FALSE(expired);
+    EXPECT_STREQ(error_code_name(expired.error().code()), "ReceiptExpired");
+    auto kept = store.value().submit(move_command(62 * kDancers));
+    ASSERT_TRUE(kept);
+    EXPECT_TRUE(kept.value().duplicate);
+    EXPECT_EQ(kept.value().event.index.value(), 65u);
+    EXPECT_EQ(store.value().commit_index().value(), 320u);
+  }
+}
+
 TEST(SnapshotStateTest, SizeFollowsStateNotHistory) {
   Engine engine;
   ASSERT_TRUE(engine.submit(create_command()));
@@ -179,7 +280,7 @@ TEST(SnapshotStateTest, LegacyReceiptFormatsRemainReadable) {
   old_v2.replace(receipt_start + 1, receipt_end - receipt_start - 1,
                  "receipt " + original.value().event.id.value() + " " +
                      canonical_event(original.value().event));
-  old_v2.replace(0, std::string("snapshot-state 3").size(), "snapshot-state 2");
+  old_v2.replace(0, std::string("snapshot-state 4").size(), "snapshot-state 2");
   old_v2 += "applied " + original.value().event.command_id.value() + "\n";
   auto recovered = restore_state(old_v2);
   ASSERT_TRUE(recovered);
@@ -194,7 +295,7 @@ TEST(SnapshotStateTest, LegacyReceiptFormatsRemainReadable) {
   std::string old_v1 = modern;
   old_v1.replace(receipt_start + 1, receipt_end - receipt_start - 1,
                  "applied " + original.value().event.command_id.value());
-  old_v1.replace(0, std::string("snapshot-state 3").size(), "snapshot-state 1");
+  old_v1.replace(0, std::string("snapshot-state 4").size(), "snapshot-state 1");
   auto legacy = restore_state(old_v1);
   ASSERT_TRUE(legacy);
   Engine legacy_engine;

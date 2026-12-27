@@ -117,6 +117,20 @@ Error unsupported_schema(std::uint16_t version) {
                "unsupported schema version " + std::to_string(version)};
 }
 
+// Advance only on application of committed entries, including leadership no-ops.
+// The derived ordered index avoids scanning every receipt on every commit.
+void expire_receipts(ChoreographyState& state) {
+  const auto applied = state.last_applied.value();
+  if (applied <= kReceiptWindow) return;
+  while (!state.receipt_order.empty()) {
+    auto first = state.receipt_order.begin();
+    if (first->first > applied - kReceiptWindow) break;
+    state.applied_commands[first->second].clear();
+    state.receipts.erase(first->second);
+    state.receipt_order.erase(first);
+  }
+}
+
 // Copy only the mutable domain state, NOT the append-only applied_events and
 // applied_commands logs. Those logs grow with every event ever applied, so
 // copying them makes every apply or propose O(history).
@@ -534,7 +548,9 @@ static Result<void> apply_against(ChoreographyState& state, const Event& event,
   state.applied_commands.insert({event.command_id.value(), event.id.value()});
   if (event.type != EventType::NoOp) {
     state.receipts[event.command_id.value()] = receipt_from_event(event);
+    state.receipt_order.emplace(event.index.value(), event.command_id.value());
   }
+  expire_receipts(state);
   return {};
 }
 
@@ -567,6 +583,11 @@ Result<ChoreographyState> replay(const std::vector<Event>& events,
 Result<Event> resolve_receipt(const ChoreographyState& state, const Command& command) {
   const auto it = state.receipts.find(command.id.value());
   if (it == state.receipts.end()) {
+    const auto alias = state.applied_commands.find(command.id.value());
+    if (alias != state.applied_commands.end() && alias->second.empty()) {
+      return Error{ErrorCode::ReceiptExpired,
+                   "command committed but its retry receipt has expired"};
+    }
     return Error{ErrorCode::OutcomeUnavailable,
                  "committed legacy command has no recoverable receipt"};
   }
@@ -639,7 +660,7 @@ std::string state_hash(const ChoreographyState& state) {
 
 std::string snapshot_payload(const ChoreographyState& state) {
   std::ostringstream out;
-  out << "snapshot-state 3\n";
+  out << "snapshot-state 4\n";
   out << "schema " << kCurrentSchemaVersion << '\n';
   out << "created " << (state.created ? 1 : 0) << '\n';
   out << "choreography " << (state.id ? state.id->value() : "-") << '\n';
@@ -690,9 +711,11 @@ std::string snapshot_payload(const ChoreographyState& state) {
     out << "r " << id << ' ' << encode_fingerprint(receipt.fingerprint) << '\n';
     cursor = receipt.index;
   }
-  // Only legacy records without fingerprints need an explicit tombstone.
+  // Distinguish expired outcomes from legacy commands with unknown outcomes.
   for (const auto& [id, event_id] : state.applied_commands) {
-    if (state.receipts.find(id) == state.receipts.end() && event_id.rfind("noop-", 0) != 0) {
+    if (event_id.empty()) {
+      out << "expired " << id << '\n';
+    } else if (state.receipts.find(id) == state.receipts.end() && event_id.rfind("noop-", 0) != 0) {
       out << "legacy " << id << '\n';
     }
   }
@@ -720,7 +743,8 @@ Result<ChoreographyState> restore_state(std::string_view payload) {
     if (!header) {
       std::string version;
       fields >> version;
-      if (key != "snapshot-state" || (version != "1" && version != "2" && version != "3")) {
+      if (key != "snapshot-state" ||
+          (version != "1" && version != "2" && version != "3" && version != "4")) {
         return bad("missing or unsupported header");
       }
       format_version = version;
@@ -825,32 +849,37 @@ Result<ChoreographyState> restore_state(std::string_view payload) {
         cue.depends_on = parsed.value();
       }
       (key == "music" ? state.music_cues : state.lighting_cues).insert_or_assign(id, cue);
-    } else if (key == "at" && format_version == "3") {
+    } else if (key == "at" && (format_version == "3" || format_version == "4")) {
       std::uint64_t cursor = 0;
       fields >> cursor;
       if (fields.fail() || cursor <= receipt_index || cursor >= state.last_applied.value()) {
         return bad("receipt cursor is invalid");
       }
       receipt_index = cursor;
-    } else if (key == "receipt-term" && format_version == "3") {
+    } else if (key == "receipt-term" && (format_version == "3" || format_version == "4")) {
       fields >> receipt_term;
       if (fields.fail() || receipt_term == 0) {
         return bad("receipt term is invalid");
       }
-    } else if (key == "r" && format_version == "3") {
+    } else if (key == "r" && (format_version == "3" || format_version == "4")) {
       std::string id;
       std::string fingerprint;
       fields >> id >> fingerprint;
       auto parsed_id = CommandId::parse(id);
       auto decoded = decode_fingerprint(fingerprint);
       if (!parsed_id || !decoded || receipt_index >= state.last_applied.value() ||
-          state.receipts.count(id) != 0) {
+          state.receipts.count(id) != 0 || state.applied_commands.count(id) != 0) {
         return bad("compact receipt is invalid or repeated");
       }
       const auto index = ++receipt_index;
       state.receipts.emplace(id, EventReceipt{index, receipt_term, decoded.value()});
       state.applied_commands[id] = id;
-    } else if (key == "legacy" && format_version == "3") {
+    } else if (key == "expired" && format_version == "4") {
+      std::string id;
+      fields >> id;
+      if (!CommandId::parse(id) || !state.applied_commands.emplace(id, "").second)
+        return bad("expired command is invalid or repeated");
+    } else if (key == "legacy" && (format_version == "3" || format_version == "4")) {
       std::string id;
       fields >> id;
       if (!CommandId::parse(id) || state.applied_commands.count(id) != 0) {
@@ -872,7 +901,7 @@ Result<ChoreographyState> restore_state(std::string_view payload) {
       if (event.value().type != EventType::NoOp) {
         state.receipts[event.value().command_id.value()] = receipt_from_event(event.value());
       }
-    } else if (key == "applied") {
+    } else if (key == "applied" && (format_version == "1" || format_version == "2")) {
       std::string command;
       std::string event;
       fields >> command >> event;
@@ -887,6 +916,14 @@ Result<ChoreographyState> restore_state(std::string_view payload) {
   if (!header) {
     return bad("empty payload");
   }
+  for (const auto& [id, receipt] : state.receipts) {
+    if (receipt.index == 0 || receipt.index > state.last_applied.value() ||
+        !state.receipt_order.emplace(receipt.index, id).second)
+      return bad("invalid receipt order");
+  }
+  expire_receipts(state);
+  if (format_version == "4" && snapshot_payload(state) != payload)
+    return bad("noncanonical receipt window or state");
   return state;
 }
 
@@ -967,9 +1004,12 @@ void Engine::publish_committed(Engine staged) {
   state_.applied_events.merge(staged.state_.applied_events);
   state_.applied_commands.merge(staged.state_.applied_commands);
   state_.receipts.merge(staged.state_.receipts);
+  state_.receipt_order.merge(staged.state_.receipt_order);
+  staged.state_.receipt_order = std::move(state_.receipt_order);
   staged.state_.applied_events = std::move(state_.applied_events);
   staged.state_.applied_commands = std::move(state_.applied_commands);
   staged.state_.receipts = std::move(state_.receipts);
+  expire_receipts(staged.state_);
   state_ = std::move(staged.state_);
   for (auto& event : staged.events_) events_.push_back(std::move(event));
 }
@@ -990,9 +1030,14 @@ void Engine::restore(ChoreographyState state, std::vector<Event> history) {
   // Legacy v1 snapshots can recover receipts for history that still exists.
   for (const auto& event : events_) {
     if (event.type != EventType::NoOp) {
-      state_.receipts[event.command_id.value()] = receipt_from_event(event);
+      const auto& id = event.command_id.value();
+      const auto alias = state_.applied_commands.find(id);
+      if (alias != state_.applied_commands.end() && alias->second.empty()) continue;
+      state_.receipts[id] = receipt_from_event(event);
+      state_.receipt_order.emplace(event.index.value(), id);
     }
   }
+  expire_receipts(state_);
 }
 
 Result<ChoreographyState> Engine::replay_through(std::optional<MusicalTick> through_tick,

@@ -47,6 +47,7 @@ enum class ErrorCode : std::uint16_t {
   Unavailable,           // majority did not acknowledge in time
   ProtocolError,         // malformed or incompatible network frame
   CommandConflict,       // operation id reused with different command
+  ReceiptExpired,        // accepted command outside the outcome window
   OutcomeUnavailable,    // legacy snapshot cannot reconstruct original result
 };
 

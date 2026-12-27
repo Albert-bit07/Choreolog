@@ -119,7 +119,8 @@ class ManagementService final : public ChoreoManagement::Service {
       if (body.value().error_code == "CommandConflict") {
         return {StatusCode::ALREADY_EXISTS, body.value().error_message};
       }
-      if (body.value().error_code == "OutcomeUnavailable") {
+      if (body.value().error_code == "OutcomeUnavailable" ||
+          body.value().error_code == "ReceiptExpired") {
         return {StatusCode::FAILED_PRECONDITION, body.value().error_message};
       }
       return {StatusCode::INVALID_ARGUMENT,

@@ -37,6 +37,7 @@ struct CueState {
 
 // Compact, replay-stable idempotency receipt. Fingerprints are deterministic
 // 64-bit FNV-1a values, not authentication or collision-proof identity.
+inline constexpr std::uint64_t kReceiptWindow = 256;
 struct EventReceipt {
   std::uint64_t index = 0;
   std::uint64_t term = 1;
@@ -58,7 +59,10 @@ struct ChoreographyState {
   std::map<std::string, CueState> lighting_cues;        // key = cue id
   std::map<std::string, std::string> applied_events;    // event id -> canonical text
   std::map<std::string, std::string> applied_commands;  // command id -> event id
-  std::map<std::string, EventReceipt> receipts;         // compact durable retry outcomes
+  // Empty applied_commands value is an expired ID. Old opaque IDs cannot
+  // safely be forgotten. Keep these fences independent of retained WAL bodies.
+  std::map<std::uint64_t, std::string> receipt_order;
+  std::map<std::string, EventReceipt> receipts;  // compact durable retry outcomes
 };
 
 struct SubmitResult {
@@ -87,7 +91,7 @@ enum class IndexRule { Contiguous, Monotonic };
 [[nodiscard]] std::string canonical_state(const ChoreographyState& state);
 [[nodiscard]] std::string state_hash(const ChoreographyState& state);
 
-// Snapshot-state v3 serializes domain state and compact command receipts.
+// Snapshot-state v4 serializes domain state and compact command receipts.
 // Older v1/v2 payloads remain readable; compact receipts are not cryptographic
 // authentication and require canonical schema stability for reconstruction.
 [[nodiscard]] std::string snapshot_payload(const ChoreographyState& state);

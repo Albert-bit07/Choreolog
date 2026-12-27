@@ -20,6 +20,32 @@ def require_denied(fn, expected=grpc.StatusCode.PERMISSION_DENIED):
         raise AssertionError("unexpected access")
 
 
+def check_expiry(client, create):
+    first = None
+    for i in range(256):
+        action = "ADD_DANCER" if i == 0 else "MOVE_DANCER"
+        request = api.SubmitCommandRequest(operation_id=f"step-{i}", canonical_command=(
+            f"schema=1;type={action};cmd=step-{i};choreo=opening;tick={i+1};"
+            f"dancer=solo;x={1000+i};y=1000"))
+        if i == 0:
+            first = request
+        result = client.SubmitCommand(request, timeout=5)
+        if not result.committed or result.duplicate or result.committed_index != i+2:
+            raise AssertionError(result)
+    try:
+        client.SubmitCommand(create, timeout=5)
+    except grpc.RpcError as exc:
+        code = dict(exc.trailing_metadata() or ()).get("choreoos-error-code")
+        if exc.code() != grpc.StatusCode.FAILED_PRECONDITION or code != "ReceiptExpired":
+            raise
+    else:
+        raise AssertionError("expired create accepted")
+    retry = client.SubmitCommand(first, timeout=5)
+    if not retry.duplicate or retry.committed_index != 2 or retry.state_hash != result.state_hash:
+        raise AssertionError(retry)
+    print("PASS expired index 1 and original receipt at index 2")
+
+
 def test(node, gateway, root, enabled):
     with ExitStack() as stack:
         sockets = [stack.enter_context(closing(socket.socket())) for _ in range(2)]
@@ -63,6 +89,9 @@ def test(node, gateway, root, enabled):
                 result = client.SubmitCommand(request, timeout=4)
                 if not result.committed or result.duplicate != (name == "operator"):
                     raise AssertionError(result)
+
+            if name == "operator" and not enabled:
+                check_expiry(client, request)
 
             def heal():
                 return client.InjectTestFault(api.InjectTestFaultRequest(
