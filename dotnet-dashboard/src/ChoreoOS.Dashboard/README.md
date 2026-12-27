@@ -17,3 +17,7 @@ Use Ctrl+1 through Ctrl+6 to switch views. In Studio, Ctrl+D selects the dancer 
 The management CI job runs scripts/tests/native_desktop.sh on a private Linux X11 display. It drives the packaged window with keyboard and pointer input, checks the dancer coordinates by quorum read and saves normal and compact captures in native-desktop. This is separate from the Avalonia headless suite. Manual screen reader and native macOS and Windows checks remain open.
 
 A timeout preserves the operation for an identical retry. ReceiptExpired instead displays the expired ID and blocks new Studio submissions until you review the state and acknowledge the warning. Acknowledging sends nothing. The next submission creates a new ID. The warning is session-local and cannot determine whether a replacement action is appropriate.
+
+In Recovery lab, Ctrl+R (Command+R on macOS) starts an isolated exercise when enabled. The progress strip reflects observed fixture events. Election and resumed-write times are elapsed since killing the fixture leader. A pass requires the subprocess checks, agreement and all four recovered IDs. The lab continues across navigation.
+
+In Workflows, the same shortcut starts a RecoveryWorkflow on the connected service. Its verification title uses the index returned by a completed quorum check. The native X11 test compares this with the previously confirmed Studio submission after running the separate lab.

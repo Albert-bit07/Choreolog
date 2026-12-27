@@ -6,7 +6,7 @@ if [[ ${CHOREO_XVFB_TEST:-} != 1 ]]; then exit 2; fi
 mkdir -p "$2"
 openbox >"$2/window-manager.log" 2>&1 &
 wm=$!
-setsid python3 scripts/demo/desktop.py "$1" >"$2/session.log" 2>&1 &
+CHOREO_TEST_MODE=1 setsid python3 scripts/demo/desktop.py "$1" >"$2/session.log" 2>&1 &
 launcher=$!
 cleanup() {
     kill -TERM -- "-$launcher" 2>/dev/null || true
@@ -44,7 +44,7 @@ xdotool mousemove --window "$window" 540 350 click 1
 xdotool key ctrl+Return
 wait_title "Studio.*opening.*1 active"
 ports=$(awk '/^Local management ports / {print $4}' "$2/session.log")
-python3 - "$ports" <<'CHECK'
+python3 - "$ports" "$2/index" <<'CHECK'
 import re, sys, grpc
 import choreoos_management_pb2 as api
 import choreoos_management_pb2_grpc as services
@@ -57,11 +57,14 @@ for port in sys.argv[1].split(","):
         match = re.search(r"dancer=Maya:(\d+),(\d+):active", stage.canonical_state)
         if stage.served_consistency != api.LINEARIZABLE or not match or match.groups() == ("1000","1000"):
             raise RuntimeError(stage)
+        with open(sys.argv[2], "w") as saved:
+            saved.write(str(stage.applied_index))
         print("Pointer position committed", match.groups(), "at index", stage.applied_index)
         break
 else:
     raise RuntimeError("no leader")
 CHECK
+stage_index=$(cat "$2/index")
 capture stage "$2"
 xdotool windowsize --sync "$window" 920 660
 capture compact "$2"
@@ -69,6 +72,15 @@ for view in 1 3 4 5 6; do
     names=("" Overview Studio Timeline Performance Recovery Workflows)
     xdotool key "ctrl+$view"
     wait_title "${names[$view]}"
+    if [[ $view == 5 ]]; then
+        xdotool key ctrl+r
+        wait_title "Recovery lab.*Passed"
+    elif [[ $view == 6 ]]; then
+        # Wait for initial workflow discovery before invoking verification.
+        wait_title "Workflows.*Ready"
+        xdotool key ctrl+r
+        wait_title "Workflows.*Verified #$stage_index$"
+    fi
     capture "view-$view" "$2"
 done
 xdotool key alt+F4
