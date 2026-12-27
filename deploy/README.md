@@ -29,3 +29,13 @@ docker compose start
 ```
 
 Preserve all four named data volumes. After a single replica failure, restart that replica against its own volume. Compare all three status responses and repeat the quorum probe. If a majority is unavailable, restore connectivity and the original nodes before retrying with the original operation ID. Never bootstrap a fresh cluster over existing data. A failed workflow can have committed effects. Reconcile its command receipt before resubmission. Temporal history and replica WALs require independent backup. Do not delete volumes to repair a failed schema job.
+
+## Restart acceptance on a disposable stack
+
+On a **fresh dedicated** Compose project, after check.sh succeeds, run the following from the repository root.
+
+```sh
+CHOREO_DISPOSABLE_STACK=1 python3 deploy/preservation.py
+```
+
+The test writes a choreography and restarts the named running containers in dependency order, including PostgreSQL and all three replicas. It keeps volumes and skips the one-shot schema and namespace jobs. It requires the original workflow result after restart, the original command index on retry in a second workflow, and agreement between a quorum read and all three replicas. A new election can append a no-op. The check allows that index change across restart and rejects a second mutation during retry. This exercise covers process restarts with retained volumes. Backup restoration, host loss and rolling upgrades remain separate tests.
