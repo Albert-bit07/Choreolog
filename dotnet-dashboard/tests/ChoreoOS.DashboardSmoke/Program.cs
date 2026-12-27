@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Input;
 using ChoreoOS.Workflows;
 using Temporalio.Client;
 using Avalonia.Headless;
@@ -90,7 +91,12 @@ try
         .UseHeadless(new AvaloniaHeadlessPlatformOptions {UseHeadlessDrawing=false}).SetupWithoutStarting();
     var window=new ConsoleWindow(vm,false);
     window.Show();
-    window.Navigate(1);
+    Dispatcher.UIThread.RunJobs();
+    var modifier=OperatingSystem.IsMacOS()?RawInputModifiers.Meta:RawInputModifiers.Control;
+    window.KeyPressQwerty(PhysicalKey.Digit2,modifier);
+    window.KeyReleaseQwerty(PhysicalKey.Digit2,modifier);
+    Dispatcher.UIThread.RunJobs();
+    Check(window.Title?.Contains("Ready to create")==true,"Studio shortcut unavailable");
     void Pump(Task task)
     {
         while(!task.IsCompleted)

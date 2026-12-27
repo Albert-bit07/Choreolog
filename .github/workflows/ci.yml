@@ -361,6 +361,23 @@ jobs:
           path: ${{ runner.temp }}/screens
           if-no-files-found: error
 
+      - name: Operate the native desktop on an isolated X11 display
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb xauth openbox xdotool imagemagick
+          export PATH="$RUNNER_TEMP:$RUNNER_TEMP/read-check/bin:$PATH"
+          export PYTHONPATH="$RUNNER_TEMP" CHOREO_XVFB_TEST=1
+          xvfb-run -a -s "-screen 0 1440x1000x24" bash scripts/tests/native_desktop.sh build/management/cpp-runtime "$RUNNER_TEMP/native"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-desktop
+          path: ${{ runner.temp }}/native
+          if-no-files-found: warn
+
   api-audit:
     runs-on: ubuntu-latest
     steps:

@@ -78,6 +78,7 @@ def run(binary, root, check):
             with socket.create_connection(("127.0.0.1", int(port)), 3):
                 pass
         print("Ready: one leader, matching replicas, three listeners and worker poller", flush=True)
+        print("Local management ports", env["CHOREO_PORTS"], flush=True)
         if not check:
             dashboard = start("dotnet", dll("ChoreoOS.Dashboard"))
             if dashboard.wait():

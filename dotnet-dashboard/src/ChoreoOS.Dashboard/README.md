@@ -11,3 +11,7 @@ Performance samples commit deltas including no-ops. Percentiles use nearest rank
 Recovery lab needs CHOREO_TEST_MODE=1 and CHOREO_BIN pointing to a directory with choreoos-node and choreoos-cli. Start the desktop from a trusted repository root with Python 3 on PATH. The script kills and isolates only its own temporary processes. It runs to cleanup even when you leave the view.
 
 Workflows lists recent runs on choreolog-v1. Enter an ID to inspect progress, release a waiting performance or cancel a run. Verify recovery starts a quorum check at the observed commit floor. Only use this view with an isolated trusted Temporal service. The queue check prevents accidental cross-queue actions and does not authenticate users.
+
+Use Ctrl+1 through Ctrl+6 to switch views. In Studio, Ctrl+D selects the dancer or formation ID and Ctrl+Enter submits the current command. On macOS use Command in place of Ctrl. Coordinates can be entered without pointing at the stage.
+
+The management CI job runs scripts/tests/native_desktop.sh on a private Linux X11 display. It drives the packaged window with keyboard and pointer input, checks the dancer coordinates by quorum read and saves normal and compact captures in native-desktop. This is separate from the Avalonia headless suite. Manual screen reader and native macOS and Windows checks remain open.

@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -71,6 +73,22 @@ public sealed class ConsoleWindow : Window
     {
         var b=ButtonFor(name); b.Click+=(_,_)=>fn(); return b;
     }
+    void HandleShortcut(object? sender, KeyEventArgs e)
+    {
+        var modifier=OperatingSystem.IsMacOS()?KeyModifiers.Meta:KeyModifiers.Control;
+        if (e.KeyModifiers!=modifier) return;
+        var route=Array.IndexOf(new[]{Key.D1,Key.D2,Key.D3,Key.D4,Key.D5,Key.D6},e.Key);
+        if(route>=0) Navigate(route);
+        else if(page==1 && e.Key==Key.Enter && send.IsEnabled) _=Submit();
+        else if(page==1 && e.Key==Key.D && dancer.IsVisible)
+        {
+            dancer.Focus();
+            dancer.SelectAll();
+        }
+        else return;
+        e.Handled=true;
+    }
+
     public ConsoleWindow(Station station) : this(station,true) {}
     public ConsoleWindow(Station station,bool poll)
     {
@@ -79,7 +97,8 @@ public sealed class ConsoleWindow : Window
         Title="ChoreoLog   /   Systems in Motion";
         Width=1250; Height=855; MinWidth=875; MinHeight=630;
         Background=Base;
-        var rail=Stack(Txt("◉   ChoreoLog",23,Mint,true),Txt("SYSTEMS IN MOTION",11,Muted),menu);
+        var rail=Stack(Txt("◉   ChoreoLog",23,Mint,true),Txt("SYSTEMS IN MOTION",11,Muted),menu,
+            Txt(OperatingSystem.IsMacOS()?"⌘ + 1–6   Change view":"Ctrl + 1–6   Change view",12,Muted));
         menu.Margin=new Thickness(0,35,0,0);
         for(int i=0;i<Pages.Length;i++)
         {
@@ -99,6 +118,13 @@ public sealed class ConsoleWindow : Window
         action.SelectionChanged+=(_,_)=>UpdateFields();
         send.Background=Mint;send.Foreground=Base;
         send.Click+=async (_,_)=>await Submit();
+        foreach(var (control,name) in new (Control,string)[]{
+            (action,"Command type"),(show,"Choreography ID"),(dancer,"Dancer or formation ID"),
+            (x,"X position in millimetres"),(y,"Y position in millimetres"),
+            (members,"Formation member IDs"),(workflowId,"Temporal workflow ID"),
+            (health,"Gateway connections"),(feedback,"Command result")})
+            AutomationProperties.SetName(control,name);
+        AddHandler(KeyDownEvent,HandleShortcut,Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Navigate(0);
         Opened+=async (_,_)=>{ if(autoPoll) await Run(); };
         Closed+=(_,_)=>lifetime.Cancel();
@@ -132,7 +158,8 @@ public sealed class ConsoleWindow : Window
             b.Foreground=i==page?Mint:Muted;
         }
         heading.Text=Pages[index];
-        subtitle.Text=new[]{"Local node observations  /  quorum-confirmed stage","Pick a position on the stage, then submit a command.",
+        Title=$"ChoreoLog   /   {Pages[index]}   /   Systems in Motion";
+        subtitle.Text=new[]{"Local node observations  /  quorum-confirmed stage","Pick a stage position or enter coordinates. " + (OperatingSystem.IsMacOS()?"⌘":"Ctrl") + "+D focuses the ID field. "+(OperatingSystem.IsMacOS()?"⌘":"Ctrl")+"+Enter submits.",
             "Recent committed events and locally observed changes of leadership","Session measurements and runtime counters",
             "Isolated test processes only. Connected nodes are never terminated.","Durable runs on the configured Temporal service"}[index];
         detail.Content=null;
@@ -180,6 +207,10 @@ public sealed class ConsoleWindow : Window
             stageDetail.Text=s==null?"No confirmed stage available":s.Width==0?"No choreography yet":
                 $"{s.Width} × {s.Depth} mm    •    {s.Formations.Length} formation{(s.Formations.Length==1?"":"s")}    "+string.Join("    ",s.Formations);
             plot.Show(s);
+            AutomationProperties.SetName(plot,s==null?"Stage unavailable":
+                $"{s.Show} in millimetres. "+string.Join(". ",s.Dancers.Select(d=>$"{d.Id} at {d.X}, {d.Y}")));
+            if(page==1)
+                Title=$"ChoreoLog   /   Studio   /   {(s==null?"Waiting for quorum":s.Width==0?"Ready to create":s.Show+" · "+s.Dancers.Length+" active")}";
             if(s?.Width>0)
             {
                 if(show.Text!=s.Show) show.Text=s.Show;
@@ -257,7 +288,7 @@ public sealed class ConsoleWindow : Window
 
     public async Task Submit()
     {
-        if (busy) return;
+        if (busy || vm.Current?.Stage==null) return;
         busy=true;
         send.IsEnabled=false;
         try
