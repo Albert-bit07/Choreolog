@@ -50,6 +50,13 @@ public sealed class ConsoleWindow : Window
     readonly bool autoPoll;
     readonly TextBlock workflowText=Txt("Select Refresh to connect to Temporal.",14,Muted);
     readonly TextBox workflowId=Field("Workflow ID");
+    readonly StackPanel runs=Stack();
+    readonly Button release=ButtonFor("Release performance");
+    readonly Button cancel=ButtonFor("Cancel selected");
+    readonly Button refresh=ButtonFor("Refresh");
+    readonly Button verify=ButtonFor("Verify recovery");
+    string? selectedRun,selectedId;
+    bool running,waiting;
     ITemporalClient? temporal;
     bool loadingWorkflows;
     DateTime refreshed;
@@ -138,7 +145,18 @@ public sealed class ConsoleWindow : Window
             (members,"Formation member IDs"),(workflowId,"Temporal workflow ID"),
             (health,"Gateway connections"),(feedback,"Command result")})
             AutomationProperties.SetName(control,name);
-        workflowId.TextChanged+=ResetWorkflowTitle;
+        workflowId.TextChanging+=(_,_)=>{
+            selectedId=selectedRun=null;
+            running=waiting=false;
+            UpdateWorkflowActions();
+            workflowText.Text="Refresh to inspect this ID or select a run below.";
+            if(page==5) Title="ChoreoLog   /   Workflows";
+        };
+        UpdateWorkflowActions();
+        refresh.Click+=async (_,_)=>await Flows("refresh");
+        release.Click+=async (_,_)=>await Flows("release");
+        cancel.Click+=async (_,_)=>await Flows("cancel");
+        verify.Click+=async (_,_)=>await Flows("verify");
         AddHandler(KeyDownEvent,HandleShortcut,Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Navigate(0);
         Opened+=async (_,_)=>{ if(autoPoll) await Run(); };
@@ -152,7 +170,7 @@ public sealed class ConsoleWindow : Window
             try
             {
                 await vm.Poll(lifetime.Token);
-                if(page==5 && DateTime.UtcNow-refreshed>TimeSpan.FromSeconds(6) && !workflowId.IsFocused)
+                if(page==5 && DateTime.UtcNow-refreshed>TimeSpan.FromSeconds(6) && !workflowId.IsFocused && !runs.IsKeyboardFocusWithin)
                     _=Flows("refresh");
                 Paint();
             }
@@ -398,27 +416,31 @@ public sealed class ConsoleWindow : Window
         finally{labBusy=false;if(page==4) Navigate(4);}
     }
 
+    void UpdateWorkflowActions()
+    {
+        var ready=!loadingWorkflows && selectedRun!=null && selectedId==workflowId.Text?.Trim();
+        release.IsEnabled=ready && waiting;
+        cancel.IsEnabled=ready && running;
+        refresh.IsEnabled=verify.IsEnabled=!loadingWorkflows;
+        foreach(var child in runs.Children.OfType<Button>())
+        {
+            child.IsEnabled=!loadingWorkflows;
+            bool selected=child.Tag is string run && run==selectedRun;
+            child.BorderThickness=new Thickness(2);
+            child.BorderBrush=selected?Mint:Rule;
+        }
+    }
+
     void SetupFlows()
     {
-        foreach(var c in new Control[]{workflowText,workflowId})
+        foreach(var c in new Control[]{workflowText,workflowId,release,cancel,refresh,verify,runs})
             if(c.Parent is Avalonia.Controls.Panel panel) panel.Children.Remove(c);
-        var refresh=ButtonFor("Refresh");
-        var release=ButtonFor("Release performance");
-        var cancel=ButtonFor("Cancel selected");
-        var verify=ButtonFor("Verify recovery");
-        refresh.Click+=async (_,_)=>await Flows("refresh");
-        release.Click+=async (_,_)=>await Flows("release");
-        cancel.Click+=async (_,_)=>await Flows("cancel");
-        verify.Click+=async (_,_)=>await Flows("verify");
         detail.Content=Card(Stack(Txt("TEMPORAL   /   CHOREOLOG-V1",12,Mint,true),
             Txt("Use "+Shortcut+"+R to verify recovery through a new workflow.",13,Muted),
-            Row("*,Auto,Auto",workflowId,refresh,verify),Row("Auto,Auto",release,cancel),workflowText));
+            Row("*,Auto,Auto",workflowId,refresh,verify),Row("Auto,Auto",release,cancel),workflowText,
+            Txt("RECENT RUNS   /   SELECT TO INSPECT",12,Mint,true),runs));
 
         if(autoPoll) _=Flows("refresh");
-    }
-    void ResetWorkflowTitle(object? sender, TextChangedEventArgs args)
-    {
-        if(page==5 && workflowId.Text!=verificationId) Title="ChoreoLog   /   Workflows";
     }
     public string WorkflowReport=>workflowText.Text??"";
     public Task RefreshWorkflows(string id)
@@ -426,14 +448,19 @@ public sealed class ConsoleWindow : Window
         workflowId.Text=id;
         return Flows("refresh");
     }
-    async Task Flows(string actionName)
+    async Task Flows(string actionName, string? requestedRun=null)
     {
         if(loadingWorkflows)
         {
             if(actionName!="refresh") workflowText.Text="Refresh in progress. Try again.";
             return;
         }
+        var id=workflowId.Text?.Trim()??"";
+        var runId=requestedRun??(selectedId==id?selectedRun:null);
         loadingWorkflows=true;
+        workflowId.IsReadOnly=actionName!="refresh";
+        running=waiting=false;
+        UpdateWorkflowActions();
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         try
@@ -442,7 +469,7 @@ public sealed class ConsoleWindow : Window
                 Environment.GetEnvironmentVariable("TEMPORAL_ADDRESS")??"127.0.0.1:7233"){
                     Namespace=Environment.GetEnvironmentVariable("TEMPORAL_NAMESPACE")??"default"
                 }).WaitAsync(deadline.Token);
-            var id=workflowId.Text?.Trim()??"";
+
             if(actionName=="verify")
             {
                 var index=vm.Current?.Leader?.CommitIndex??throw new InvalidOperationException("No observed leader");
@@ -450,52 +477,80 @@ public sealed class ConsoleWindow : Window
                 verificationId=id;
                 workflowId.Text=id;
                 if(page==5) Title="ChoreoLog   /   Workflows   /   Checking quorum";
-                await temporal.StartWorkflowAsync((RecoveryWorkflow w)=>w.RunAsync(index),
+                var started=await temporal.StartWorkflowAsync((RecoveryWorkflow w)=>w.RunAsync(index),
                     new(id,Workflows.Run.Queue)).WaitAsync(deadline.Token);
+                runId=started.ResultRunId;
             }
             if(actionName is "release" or "cancel")
             {
-                if(id.Length==0) throw new InvalidOperationException("Enter a workflow ID");
-                var handle=temporal.GetWorkflowHandle(id);
+                if(runId==null) throw new InvalidOperationException("Select a run first");
+                var handle=temporal.GetWorkflowHandle(id,runId);
                 var status=await handle.DescribeAsync().WaitAsync(deadline.Token);
                 if(status.TaskQueue!=Workflows.Run.Queue) throw new InvalidOperationException("Not a ChoreoLog run");
+                if(status.Status!=Temporalio.Api.Enums.V1.WorkflowExecutionStatus.Running)
+                    throw new InvalidOperationException("This run is closed. Refresh to inspect its result.");
                 var exact=temporal.GetWorkflowHandle(id,status.RunId);
                 if(actionName=="cancel") await exact.CancelAsync().WaitAsync(deadline.Token);
                 else if(status.WorkflowType==nameof(PerformanceWorkflow))
                     await exact.SignalAsync("release",Array.Empty<object>()).WaitAsync(deadline.Token);
                 else throw new InvalidOperationException("Select a PerformanceWorkflow");
             }
-            var lines=new List<string>();
+            var rows=new List<Button>();
             await foreach(var w in temporal.ListWorkflowsAsync("").WithCancellation(deadline.Token))
             {
                 if(w.TaskQueue!=Workflows.Run.Queue) continue;
-                lines.Add($"{w.WorkflowType}   /   {w.Status}     {w.Id}");
-                if(lines.Count>=15) break;
+                var label=$"{w.WorkflowType}   /   {w.Status}   ·   {w.RunId[^Math.Min(8,w.RunId.Length)..]}";
+                var row=ButtonFor(label);
+                row.Tag=w.RunId;
+                row.HorizontalAlignment=HorizontalAlignment.Stretch;
+                row.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                row.Content=Stack(Txt(label,14,Mint,true),Txt(w.Id,13));
+                AutomationProperties.SetName(row,$"Inspect {label} {w.Id} run {w.RunId}");
+                row.Click+=async (_,_)=>{
+                    workflowId.Text=w.Id;
+                    await Flows("refresh",w.RunId);
+                };
+                rows.Add(row);
+                if(rows.Count>=15) break;
             }
+            if(id!=(workflowId.Text?.Trim()??"")) return;
+            runs.Children.Clear();
+            foreach(var row in rows) runs.Children.Add(row);
+            if(rows.Count==0) runs.Children.Add(Txt("No recent runs found.",14,Muted));
             if(id.Length>0)
             {
-                var handle=temporal.GetWorkflowHandle(id);
+                var handle=temporal.GetWorkflowHandle(id,runId);
                 var status=await handle.DescribeAsync().WaitAsync(deadline.Token);
                 if(status.TaskQueue!=Workflows.Run.Queue) throw new InvalidOperationException("Not a ChoreoLog run");
-                var snapshot=await handle.QueryAsync<Workflows.Progress>("progress",Array.Empty<object>()).WaitAsync(deadline.Token);
+                if(id!=workflowId.Text?.Trim()) return;
+                selectedRun=status.RunId;
+                selectedId=id;
+                var exact=temporal.GetWorkflowHandle(id,status.RunId);
+                var snapshot=await exact.QueryAsync<Workflows.Progress>("progress",Array.Empty<object>()).WaitAsync(deadline.Token);
+                if(id!=workflowId.Text?.Trim()) return;
+                running=status.Status==Temporalio.Api.Enums.V1.WorkflowExecutionStatus.Running;
+                waiting=running && status.WorkflowType==nameof(PerformanceWorkflow) && snapshot.Phase=="Waiting for release";
                 if(page==5 && id==verificationId && workflowId.Text==id &&
                     status.WorkflowType==nameof(RecoveryWorkflow) && status.Status.ToString()=="Completed" &&
                     snapshot.Phase=="Completed" && snapshot.Completed is [{OperationId:"quorum"} confirmed])
                     Title=$"ChoreoLog   /   Workflows   /   Verified #{confirmed.Index}";
-                lines.Insert(0,$"{id}   /   {status.Status}   /   {snapshot.Phase}   {snapshot.Completed.Length}/{snapshot.Total}\n"+
-                    $"{snapshot.Pending}   {snapshot.Due:u}\n"+string.Join("\n",snapshot.Completed.Select(r=>
-                        $"{r.OperationId}     #{r.Index}     attempt {r.Attempt}     {r.Hash}"))+"\n");
+                var phase=snapshot.Phase==status.Status.ToString()?"":$"   /   {snapshot.Phase}";
+                var pending=snapshot.Pending==null?"":$"{snapshot.Pending}   {snapshot.Due:u}\n";
+                workflowText.Text=$"{status.WorkflowType}   /   {status.Status}{phase}   ·   {snapshot.Completed.Length}/{snapshot.Total}\n"+
+                    $"Run {status.RunId}\n"+pending+string.Join("\n",snapshot.Completed.Select(r=>
+                        $"{r.OperationId}     #{r.Index}     attempt {r.Attempt}     {r.Hash}"));
             }
             if(page==5 && id.Length==0 && string.IsNullOrWhiteSpace(workflowId.Text))
                 Title="ChoreoLog   /   Workflows   /   Ready";
-            workflowText.Text=lines.Count>0?string.Join("\n\n",lines):"No workflow executions returned.";
+            if(id.Length==0) workflowText.Text="Select a run below or enter an ID and refresh.";
         }
         catch(Exception e)
         {
+            if(id!=(workflowId.Text?.Trim()??"")) return;
             workflowText.Text=$"Temporal · {e.Message}";
             if(page==5) Title="ChoreoLog   /   Workflows   /   Check connection or run ID";
             temporal=null;
         }
-        finally{loadingWorkflows=false; refreshed=DateTime.UtcNow;}
+        finally{loadingWorkflows=false; workflowId.IsReadOnly=false; UpdateWorkflowActions(); refreshed=DateTime.UtcNow;}
     }
 }
