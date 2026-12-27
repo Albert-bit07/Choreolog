@@ -259,6 +259,13 @@ public sealed class ConsoleWindow : Window
         {
             var m=state?.Metrics;
             var r=state?.Recovery;
+            var gateway="Gateway timing unavailable";
+            if(m!=null && m.SubmitCumulative.Count==m.SubmitUpperUs.Count+1)
+            {
+                var count=m.SubmitCumulative.Last();
+                gateway=$"Leader gateway since startup    •    {count} attempts    •    {m.SubmitErrors} errors";
+                if(count>0) gateway+=$"    •    mean {m.SubmitDurationUs/1000d/count:0.00} ms";
+            }
             string P(int p)=>vm.Latencies.Count>0?$"{vm.Percentile(p):0.00} ms":"—";
             var bars=new StackPanel{Orientation=Orientation.Horizontal,Height=80,Spacing=2};
             var peak=Math.Max(1,vm.Rates.DefaultIfEmpty().Max());
@@ -269,6 +276,7 @@ public sealed class ConsoleWindow : Window
                 Card(Stack(Txt(vm.Rates.Count==0?"Awaiting second sample":$"{vm.Rates.Last():0.00} committed entries / s",19,Mint,true),bars,
                     Txt("Leader commit delta, including no-ops. History resets on leadership change.",13,Muted))),
                 Card(Stack(Txt("Leader transport and recovery",16,Ink,true),
+                    Txt(gateway,14,Mint),
                     Txt(m==null?"Unavailable":$"Sent  {m.TransportFramesSent}     Received  {m.TransportFramesReceived}     Dropped  {m.TransportDropped}     Snapshot chunks  {m.SnapshotChunksSent}"),
                     Txt(r==null?"No recovery sample":$"Snapshot {r.SnapshotIndex}   /   {r.RecoveryReport}",13,Muted))),Baseline());
         }

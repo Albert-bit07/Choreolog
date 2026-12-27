@@ -1,5 +1,8 @@
 #include <grpcpp/grpcpp.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -9,6 +12,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -51,6 +55,50 @@ std::shared_ptr<grpc::ServerCredentials> credentials(const char* directory) {
   return grpc::SslServerCredentials(options);
 }
 
+// Process-local counters. The mutex only protects short updates and snapshots,
+// never command execution, socket I/O or logging.
+struct SubmitMetrics {
+  static constexpr std::array<std::uint64_t, 10> limits{100,  250,   500,   1000,   2500,
+                                                        5000, 10000, 50000, 250000, 1000000};
+  std::mutex lock;
+  std::array<std::uint64_t, limits.size() + 1> buckets{};
+  std::uint64_t sum = 0, errors = 0;
+
+  void observe(std::uint64_t us, bool failed) {
+    std::lock_guard guard(lock);
+    for (std::size_t i = 0; i < limits.size(); ++i)
+      if (us <= limits[i]) ++buckets[i];
+    ++buckets.back();
+    sum += us;
+    if (failed) ++errors;
+  }
+  void collect(MetricsResponse& out) {
+    std::lock_guard guard(lock);
+    for (auto limit : limits) out.add_submit_upper_us(limit);
+    for (auto count : buckets) out.add_submit_cumulative(count);
+    out.set_submit_duration_us(sum);
+    out.set_submit_errors(errors);
+  }
+};
+
+// Accept only version 00, lowercase hex and nonzero trace and parent IDs.
+// Never log raw headers or command bodies.
+std::string trace_id(const grpc::ServerContext& ctx) {
+  const auto& metadata = ctx.client_metadata();
+  auto it = metadata.find("traceparent");
+  if (it == metadata.end() || metadata.count("traceparent") != 1) return {};
+  const std::string_view h(it->second.data(), it->second.size());
+  if (h.size() != 55 || !h.starts_with("00-") || h[35] != '-' || h[52] != '-') return {};
+  for (std::size_t i = 3; i < h.size(); ++i) {
+    if (i == 35 || i == 52) continue;
+    if (!((h[i] >= '0' && h[i] <= '9') || (h[i] >= 'a' && h[i] <= 'f'))) return {};
+  }
+  if (h.substr(3, 32).find_first_not_of('0') == std::string_view::npos ||
+      h.substr(36, 16).find_first_not_of('0') == std::string_view::npos)
+    return {};
+  return std::string(h.substr(3, 32));
+}
+
 class ManagementService final : public ChoreoManagement::Service {
  public:
   ManagementService(std::uint16_t port, bool authenticated)
@@ -78,6 +126,40 @@ class ManagementService final : public ChoreoManagement::Service {
   Status SubmitCommand(grpc::ServerContext* context, const SubmitCommandRequest* request,
                        SubmitCommandResponse* response) override {
     if (auto check = authorize(context, Access::Submit); !check.ok()) return check;
+    const auto begin = std::chrono::steady_clock::now();
+    const auto id = trace_id(*context);
+    const auto correlation = next_.fetch_add(1, std::memory_order_relaxed);
+    const auto result = submit(context, request, response, correlation);
+    const auto elapsed =
+        static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                       std::chrono::steady_clock::now() - begin)
+                                       .count());
+    timings_.observe(elapsed, !result.ok());
+    if (!id.empty()) {
+      context->AddTrailingMetadata("choreo-trace-id", id);
+      context->AddTrailingMetadata("choreo-correlation", std::to_string(correlation));
+      if (log_traces_) {
+        std::lock_guard guard(log_mutex_);
+        std::clog << "{\"event\":\"submit\",\"trace_id\":\"" << id
+                  << "\",\"correlation\":" << correlation << ",\"node_port\":" << port_
+                  << ",\"duration_us\":" << elapsed
+                  << ",\"grpc_status\":" << static_cast<int>(result.error_code()) << "}\n";
+      }
+    }
+    return result;
+  }
+
+ private:
+  SubmitMetrics timings_;
+  std::atomic<std::uint64_t> next_{1};
+  std::mutex log_mutex_;
+  const bool log_traces_ = []() {
+    const auto* setting = std::getenv("CHOREO_TRACE");
+    return setting && std::string_view(setting) == "1";
+  }();
+
+  Status submit(grpc::ServerContext* context, const SubmitCommandRequest* request,
+                SubmitCommandResponse* response, std::uint64_t correlation) {
     auto command = choreoos::protocol::parse_command(request->canonical_command());
     if (!command || request->operation_id().empty() ||
         command.value().id.value() != request->operation_id()) {
@@ -87,6 +169,7 @@ class ManagementService final : public ChoreoManagement::Service {
     wire.canonical = choreoos::protocol::canonical_command(command.value());
     Frame frame;
     frame.type = MessageType::ClientCommand;
+    frame.correlation = correlation;
     auto encoded = choreoos::protocol::encode(wire);
     if (!encoded) {
       return {StatusCode::INVALID_ARGUMENT, encoded.error().message()};
@@ -98,7 +181,8 @@ class ManagementService final : public ChoreoManagement::Service {
       context->AddTrailingMetadata("choreoos-outcome", "unknown");
       return {StatusCode::UNAVAILABLE, reply.error().message()};
     }
-    if (reply.value().type != MessageType::ClientResponse) {
+    if (reply.value().correlation != correlation ||
+        reply.value().type != MessageType::ClientResponse) {
       return {StatusCode::INTERNAL, "node returned unexpected command frame"};
     }
     auto body = choreoos::protocol::decode_client_response(reply.value().payload);
@@ -279,6 +363,7 @@ class ManagementService final : public ChoreoManagement::Service {
     response->set_transport_frames_sent(metrics.transport_frames_sent);
     response->set_transport_frames_received(metrics.transport_frames_received);
     response->set_transport_dropped(metrics.transport_dropped);
+    timings_.collect(*response);
     return Status::OK;
   }
 
