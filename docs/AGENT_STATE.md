@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Gateway observations · observability/submit on #100
+
+TESTED locally across ephemeral mTLS connections. The gateway counted 264 authorized attempts with one expired retry error. gRPC may collapse repeated headers before validation. .NET dashboard and worker smoke emitted ten gateway trace lines and passed failover and duplicate recovery. Both isolated CTest suites passed 309/309. Read [scope and interval semantics](gateway-observability.md). Context reaches the gateway, then only numeric correlation travels to the node. No peer span or collector claim.
+
+#98 bd83391 passed run 52140229156. #99 ca275a1 and #100 4806c9a await CI. Main ededb52 awaits push verification.
+
+**Next three actions**
+1. Check native X11 and management results.
+2. Exercise PostgreSQL history and command retries across Compose restart.
+3. Compare real TCP workloads with elections enabled.
+
 ## Desktop input · desktop/native-input on #99
 
 MERGED #97 at ededb52 from approved 501ca92. Parents, resulting tree and downstream #98 and #99 patches matched. Push 52140948646 pending. TESTED headless Avalonia with real local services, leader failover at index 10, worker restart and retry at index 11. Shell, workflow YAML and Python syntax checked. Native macOS exited with RenderTimer -6661 after readiness. Linux native interaction and capture require the new CI step. Automation names and keyboard routes alone do not establish accessibility.

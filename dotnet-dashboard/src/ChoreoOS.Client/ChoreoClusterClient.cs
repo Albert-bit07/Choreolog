@@ -80,6 +80,7 @@ public sealed class ChoreoClusterClient : IDisposable
             throw new ArgumentOutOfRangeException(nameof(timeout));
         }
 
+        using var submission=new Activity("choreolog.submit").SetIdFormat(ActivityIdFormat.W3C).Start();
         request = request.Clone(); // Freeze caller-owned data across ambiguous retries.
         var budget = Stopwatch.StartNew();
         while (budget.Elapsed < timeout)

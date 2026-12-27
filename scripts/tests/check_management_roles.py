@@ -40,7 +40,34 @@ def check_expiry(client, create):
             raise
     else:
         raise AssertionError("expired create accepted")
-    retry = client.SubmitCommand(first, timeout=5)
+    trace = "1234567890abcdef" * 2
+    header = ("traceparent", f"00-{trace}-1234567890abcdef-01")
+    retry, call = client.SubmitCommand.with_call(first, timeout=5, metadata=(header,))
+    trailers = dict(call.trailing_metadata())
+    if trailers.get("choreo-trace-id") != trace or int(trailers.get("choreo-correlation", 0)) <= 0:
+        raise AssertionError(trailers)
+    # Some gRPC versions collapse traceparent to a single value before dispatch.
+    # A conflicting pair may be discarded or yield one of the two valid IDs.
+    other = "f" * 32
+    repeated = (header, ("traceparent", header[1].replace(trace, other)))
+    duplicate, call = client.SubmitCommand.with_call(first, timeout=5, metadata=repeated)
+    if not duplicate.duplicate or dict(call.trailing_metadata()).get("choreo-trace-id") not in (None, trace, other):
+        raise AssertionError(call.trailing_metadata())
+    invalid = [(("traceparent", header[1]+","+header[1]),), (("traceparent", "bad"),),
+               (("traceparent", header[1].replace(trace, "0" * 32)),)]
+    for metadata in invalid:
+        duplicate, call = client.SubmitCommand.with_call(first, timeout=5, metadata=metadata)
+        if not duplicate.duplicate or "choreo-trace-id" in dict(call.trailing_metadata()):
+            raise AssertionError(call.trailing_metadata())
+    metrics = client.GetMetrics(api.GetMetricsRequest(), timeout=5)
+    bounds = list(metrics.submit_upper_us)
+    counts = list(metrics.submit_cumulative)
+    # Writer create, operator duplicate, 256 steps, expired create and five retries.
+    if (not bounds or sorted(set(bounds)) != bounds or len(counts) != len(bounds)+1
+            or sorted(counts) != counts or counts[-1] != 264 or metrics.submit_errors != 1
+            or metrics.submit_duration_us == 0):
+        raise AssertionError(metrics)
+    print("PASS trace validation and gateway histogram", counts)
     if not retry.duplicate or retry.committed_index != 2 or retry.state_hash != result.state_hash:
         raise AssertionError(retry)
     print("PASS expired index 1 and original receipt at index 2")
