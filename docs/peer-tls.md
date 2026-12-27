@@ -104,4 +104,9 @@ No test keys or production credentials are committed.
 binding. Its plaintext endpoints are restricted to numeric loopback addresses;
 remote peers require this TLS configuration. Transition-specific integration
 tests cover certificate rejection, claimed-identity mismatch, plaintext bypass
-and authenticated leader failover/recovery. See [runtime integration](transition-runtime.md).
+and authenticated leader failover/recovery. Both engines also reject invalid
+local configurations before opening a store. In the wrong-member test, the
+transition node must advance its campaign term and reject a handshake before
+the test can pass. The rotation test restarts a follower with a new key and
+issuer while both roots are trusted. All three nodes must agree through the
+second receipt. It does not test removal of the old root. See [runtime integration](transition-runtime.md).

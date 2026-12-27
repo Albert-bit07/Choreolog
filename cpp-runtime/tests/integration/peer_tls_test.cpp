@@ -268,6 +268,9 @@ class PeerTlsTest : public testing::Test {
 
   virtual runtime::ConsensusEngine backend() const { return runtime::ConsensusEngine::Legacy; }
   void check_identity_binding();
+  void check_rotation();
+  void check_misroute();
+  void check_invalid_local();
   void check_certificate_rejections();
   void check_plaintext_rejection();
   void check_failover_recovery();
@@ -447,7 +450,7 @@ TEST_F(TransitionPeerTlsTest, PlaintextHandshakeCannotBypassCertificateAuthentic
   check_plaintext_rejection();
 }
 
-TEST_F(PeerTlsTest, InvalidLocalIdentityAndProgrammaticConfigFailBeforeOpeningTheStore) {
+void PeerTlsTest::check_invalid_local() {
   auto value = config(0);
   value.host = "0.0.0.0";
   EXPECT_FALSE(NodeServer::open(value));
@@ -473,6 +476,14 @@ TEST_F(PeerTlsTest, InvalidLocalIdentityAndProgrammaticConfigFailBeforeOpeningTh
   value.peer_tls->private_key_file = root / "client-only-a.key";
   EXPECT_FALSE(NodeServer::open(value));
   EXPECT_FALSE(std::filesystem::exists(value.data));
+}
+
+TEST_F(PeerTlsTest, InvalidLocalIdentityAndProgrammaticConfigFailBeforeOpeningTheStore) {
+  check_invalid_local();
+}
+
+TEST_F(TransitionPeerTlsTest, InvalidLocalIdentityAndProgrammaticConfigFailBeforeOpeningTheStore) {
+  check_invalid_local();
 }
 
 void PeerTlsTest::check_failover_recovery() {
@@ -565,7 +576,7 @@ TEST_F(TransitionPeerTlsTest, LeaderFailureAndDiskRecoveryConvergeOverAuthentica
   check_failover_recovery();
 }
 
-TEST_F(PeerTlsTest, OutboundCertificateMustMatchTheDialedMemberEvenWhenItIsAnotherKnownPeer) {
+void PeerTlsTest::check_misroute() {
   auto a_config = config(0);
   // B's route reaches a server presenting C's otherwise trusted certificate.
   a_config.peer_tls->peers[0].port = endpoints[5];
@@ -578,6 +589,23 @@ TEST_F(PeerTlsTest, OutboundCertificateMustMatchTheDialedMemberEvenWhenItIsAnoth
   auto a_opened = NodeServer::open(a_config);
   ASSERT_TRUE(a_opened);
   RunningNode a(std::move(a_opened.value()));
+  if (a_config.elections) {
+    // A follower can refuse a write before ever trying the bad route.
+    // Require an actual campaign with no possible authenticated majority.
+    auto initial = status_of(endpoints[0]);
+    ASSERT_TRUE(initial);
+    bool campaigned = false;
+    for (int attempt = 0; attempt < 200; ++attempt) {
+      auto current = status_of(endpoints[0]);
+      if (current && current.value().term > initial.value().term) {
+        EXPECT_NE(current.value().role, "leader");
+        campaigned = true;
+        break;
+      }
+      std::this_thread::sleep_for(25ms);
+    }
+    ASSERT_TRUE(campaigned);
+  }
   using namespace choreoos::state;
   const auto id = ChoreographyId::parse("opening").value();
   Command command{CommandId::parse("misroute").value(),
@@ -603,7 +631,16 @@ TEST_F(PeerTlsTest, OutboundCertificateMustMatchTheDialedMemberEvenWhenItIsAnoth
   EXPECT_GE(a.node->metrics().rejected, 1u);
 }
 
-TEST_F(PeerTlsTest, ThreeNodesCommitAndReconnectAfterCertificateRotationWithOverlappingTrust) {
+TEST_F(PeerTlsTest, OutboundCertificateMustMatchTheDialedMemberEvenWhenItIsAnotherKnownPeer) {
+  check_misroute();
+}
+
+TEST_F(TransitionPeerTlsTest,
+       OutboundCertificateMustMatchTheDialedMemberEvenWhenItIsAnotherKnownPeer) {
+  check_misroute();
+}
+
+void PeerTlsTest::check_rotation() {
   // Both roots are trusted before rotating one peer to a new CA/key.
   save_certificate(root / "other-ca.pem", other_ca->certificate.get());
   {
@@ -614,10 +651,30 @@ TEST_F(PeerTlsTest, ThreeNodesCommitAndReconnectAfterCertificateRotationWithOver
   std::array<runtime::NodeConfig, 3> configs{config(0), config(1), config(2)};
   std::array<std::unique_ptr<RunningNode>, 3> live;
   for (std::size_t i = 0; i < live.size(); ++i) {
+    if (configs[i].elections) {
+      configs[i].election_timeout_min = 10;
+      configs[i].election_timeout_max = 20;
+    }
     auto opened = NodeServer::open(configs[i]);
     ASSERT_TRUE(opened) << opened.error().to_string();
     live[i] = std::make_unique<RunningNode>(std::move(opened.value()));
   }
+  std::size_t leader = 0;
+  if (configs[0].elections) {
+    leader = live.size();
+    for (int attempt = 0; attempt < 300 && leader == live.size(); ++attempt) {
+      for (std::size_t i = 0; i < live.size(); ++i) {
+        auto status = status_of(endpoints[i]);
+        if (status && status.value().role == "leader") {
+          leader = i;
+          break;
+        }
+      }
+      if (leader == live.size()) std::this_thread::sleep_for(25ms);
+    }
+    ASSERT_LT(leader, live.size());
+  }
+  const auto follower = (leader + 1) % live.size();
   using namespace choreoos::state;
   const auto id = ChoreographyId::parse("opening").value();
   Command create{CommandId::parse("tls-create").value(),
@@ -632,19 +689,19 @@ TEST_F(PeerTlsTest, ThreeNodesCommitAndReconnectAfterCertificateRotationWithOver
     frame.type = protocol::MessageType::ClientCommand;
     frame.payload =
         protocol::encode(protocol::ClientCommand{protocol::canonical_command(command)}).value();
-    return protocol::transact("127.0.0.1", endpoints[0], frame, 5s);
+    return protocol::transact("127.0.0.1", endpoints[leader], frame, 5s);
   };
   auto first = submit(create);
   ASSERT_TRUE(first) << first.error().to_string();
   auto committed = protocol::decode_client_response(first.value().payload);
   ASSERT_TRUE(committed);
   ASSERT_TRUE(committed.value().ok) << committed.value().error_message;
-  live[1].reset();
-  auto rotated = issue("node-b", other_ca.get());
-  save_identity(root, "node-b", *rotated);
-  auto reopened = NodeServer::open(configs[1]);
+  live[follower].reset();
+  auto rotated = issue(configs[follower].id, other_ca.get());
+  save_identity(root, configs[follower].id, *rotated);
+  auto reopened = NodeServer::open(configs[follower]);
   ASSERT_TRUE(reopened);
-  live[1] = std::make_unique<RunningNode>(std::move(reopened.value()));
+  live[follower] = std::make_unique<RunningNode>(std::move(reopened.value()));
   Command add{
       CommandId::parse("tls-add").value(),
       id,
@@ -657,13 +714,16 @@ TEST_F(PeerTlsTest, ThreeNodesCommitAndReconnectAfterCertificateRotationWithOver
   auto result = protocol::decode_client_response(second.value().payload);
   ASSERT_TRUE(result);
   ASSERT_TRUE(result.value().ok) << result.value().error_message;
+  ASSERT_GT(result.value().index, committed.value().index);
+  const auto expected = result.value().index;
+  if (!configs[0].elections) EXPECT_EQ(expected, 2u);
   bool converged = false;
   for (int attempt = 0; attempt < 100; ++attempt) {
     auto a = status_of(endpoints[0]);
     auto b = status_of(endpoints[1]);
     auto c = status_of(endpoints[2]);
-    if (a && b && c && a.value().commit_index == 2 && b.value().commit_index == 2 &&
-        c.value().commit_index == 2 && a.value().state_hash == b.value().state_hash &&
+    if (a && b && c && a.value().commit_index == expected && b.value().commit_index == expected &&
+        c.value().commit_index == expected && a.value().state_hash == b.value().state_hash &&
         a.value().state_hash == c.value().state_hash) {
       converged = true;
       break;
@@ -671,6 +731,15 @@ TEST_F(PeerTlsTest, ThreeNodesCommitAndReconnectAfterCertificateRotationWithOver
     std::this_thread::sleep_for(25ms);
   }
   EXPECT_TRUE(converged);
+}
+
+TEST_F(PeerTlsTest, ThreeNodesCommitAndReconnectAfterCertificateRotationWithOverlappingTrust) {
+  check_rotation();
+}
+
+TEST_F(TransitionPeerTlsTest,
+       ThreeNodesCommitAndReconnectAfterCertificateRotationWithOverlappingTrust) {
+  check_rotation();
 }
 
 }  // namespace
