@@ -174,7 +174,7 @@ jobs:
           cmake -S . -B build/perf -G Ninja -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$CHOREOOS_VCPKG/scripts/buildsystems/vcpkg.cmake" \
             -DCHOREOOS_BUILD_TESTS=ON -DCHOREOOS_BUILD_BENCHMARKS=ON -DCHOREOOS_WARNINGS_AS_ERRORS=ON
-          cmake --build build/perf --parallel 2
+          cmake --build build/perf --parallel 2 -- -k 0
           ctest --test-dir build/perf --output-on-failure --timeout 240
           bash scripts/tests/component_profile.sh build/perf/cpp-runtime/benchmarks reports/components
           {
