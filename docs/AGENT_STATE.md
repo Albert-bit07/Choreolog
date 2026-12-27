@@ -1,5 +1,14 @@
 # Agent progress ledger
 
+## Desktop input · desktop/native-input on #99
+
+MERGED #97 at ededb52 from approved 501ca92. Parents, resulting tree and downstream #98 and #99 patches matched. Push 52140948646 pending. TESTED headless Avalonia with real local services, leader failover at index 10, worker restart and retry at index 11. Shell, workflow YAML and Python syntax checked. Native macOS exited with RenderTimer -6661 after readiness. Linux native interaction and capture require the new CI step. Automation names and keyboard routes alone do not establish accessibility.
+
+**Next three actions**
+1. Verify native window input and committed coordinates in Linux CI.
+2. Verify push and downstream CI before requesting further merges.
+3. Instrument gateway submit latency and request correlation.
+
 ## Paired replica schedules · runtime/paired-schedules on #98
 
 VERIFIED #96 main cb47b39 in push 52005684162. #97 draft 501ca92 passed 52005572120. #98 storage/power-images bd83391 pending run 52140229156. TESTED both compiled replica implementations over 1,200 seeds each with six failure patterns, file-backed recovery and controlled frame delivery. [Per-seed results](../results/paired/README.md) matched final hashes across two runs. Both isolated local Release and ASan+UBSan passed 309/309. An earlier concurrent run collided in the shared catch-up fixture directory. Separate TMPDIR roots eliminated the collision with unchanged checks.
