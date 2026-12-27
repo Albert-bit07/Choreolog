@@ -716,7 +716,9 @@ void PeerTlsTest::check_rotation() {
   ASSERT_TRUE(result.value().ok) << result.value().error_message;
   ASSERT_GT(result.value().index, committed.value().index);
   const auto expected = result.value().index;
-  if (!configs[0].elections) EXPECT_EQ(expected, 2u);
+  if (!configs[0].elections) {
+    EXPECT_EQ(expected, 2u);
+  }
   bool converged = false;
   for (int attempt = 0; attempt < 100; ++attempt) {
     auto a = status_of(endpoints[0]);
