@@ -195,3 +195,11 @@ foreach(engine IN ITEMS legacy transition)
   )
   set_tests_properties(process-election-${engine} PROPERTIES TIMEOUT 150)
 endforeach()
+
+# Both real replica hosts, temporary stores and controlled frame delivery.
+add_executable(choreoos-paired-schedules integration/paired_schedules.cpp)
+target_link_libraries(choreoos-paired-schedules PRIVATE ChoreoOS::Core)
+choreoos_set_project_warnings(choreoos-paired-schedules)
+choreoos_enable_sanitizers(choreoos-paired-schedules)
+add_test(NAME paired-schedules COMMAND choreoos-paired-schedules 1 12)
+set_tests_properties(paired-schedules PROPERTIES TIMEOUT 150)

@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Paired replica schedules · runtime/paired-schedules on #98
+
+VERIFIED #96 main cb47b39 in push 52005684162. #97 draft 501ca92 passed 52005572120. #98 storage/power-images bd83391 pending run 52140229156. TESTED both compiled replica implementations over 1,200 seeds each with six failure patterns, file-backed recovery and controlled frame delivery. [Per-seed results](../results/paired/README.md) matched final hashes across two runs. Both isolated local Release and ASan+UBSan passed 309/309. An earlier concurrent run collided in the shared catch-up fixture directory. Separate TMPDIR roots eliminated the collision with unchanged checks.
+
+DEFERRED migration. Transition had a higher median duration in five of six groups during local concurrent testing. Full legacy parity, attribution of costs, TCP comparisons and migration guidance remain open.
+
+**Next three actions**
+1. Check Windows and Linux CI and reproduce failures by seed.
+2. Profile transition overhead and compare both TCP backends using identical workloads.
+3. Validate the six dashboard routes with OS-level input on a private display.
+
 ## Simulated storage images · storage/power-images on #97
 
 #96 b8f8561 passed CI 52004774721 and merged as cb47b39. #97 storage/receipt-window 501ca92 CI 52005572120 pending. TESTED 308/308 Release and 308/308 ASan+UBSan on macOS. New [recovery cases](recovery-evidence.md) check every final-record cut, temporary metadata, old/new names, snapshot replacement and compacted WAL recovery with a durable journal. High-risk tests only. No production persistence changes. Device-level power failure and arbitrary write reordering remain unverified.

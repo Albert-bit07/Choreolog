@@ -163,6 +163,7 @@ jobs:
           rounds=1
           if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
             rounds=30
+            build/ci/cpp-runtime/tests/choreoos-paired-schedules 1 1200 > reports/paired.csv
           fi
           bash scripts/tests/soak.sh build/ci/cpp-runtime reports/faults "$rounds"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
