@@ -44,13 +44,17 @@ void BM_WalAppendFlush(benchmark::State& state) {
   std::uint64_t seq = 0;
   for (auto _ : state) {
     auto result = engine.submit(make_add_dancer(seq++));
+    if (!result) {
+      state.SkipWithError("durable submit rejected");
+      break;
+    }
     benchmark::DoNotOptimize(result);
     benchmark::ClobberMemory();
   }
   state.SetItemsProcessed(state.iterations());
   fs::remove_all(dir);
 }
-BENCHMARK(BM_WalAppendFlush);
+BENCHMARK(BM_WalAppendFlush)->UseRealTime();
 
 }  // namespace
 }  // namespace choreoos::bench

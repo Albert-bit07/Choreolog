@@ -29,6 +29,10 @@ void BM_SubmitThroughput(benchmark::State& state) {
     Engine engine;
     for (const auto& command : commands) {
       auto result = engine.submit(command);
+      if (!result) {
+        state.SkipWithError("timed workload rejected");
+        return;
+      }
       benchmark::DoNotOptimize(result);
     }
     benchmark::ClobberMemory();
@@ -56,6 +60,10 @@ void BM_ApplyThroughput(benchmark::State& state) {
     ChoreographyState fresh_state;
     for (const auto& event : events) {
       auto applied = apply(fresh_state, event);
+      if (!applied) {
+        state.SkipWithError("timed workload rejected");
+        return;
+      }
       benchmark::DoNotOptimize(applied);
     }
     benchmark::ClobberMemory();
