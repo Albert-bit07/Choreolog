@@ -590,6 +590,70 @@ def check_wire_projection_mutations(document, rows):
     return len(mutants)
 
 
+def check_restarted_campaign(document, prefix, suffix):
+    """Compiled-only extension. The restricted TLC trace leaves s1 offline."""
+    failed = disk_projection(node(third_peer_states(document)[-1], "disk", "s1"))
+    require((failed["term"], failed["votedFor"]) == (2, None),
+            "lost the split-write term-only endpoint")
+    recovered = prefix[-4]["post"]["durable"]
+    require((recovered["term"], recovered["votedFor"]) == (1, "a"),
+            "combined failed write did not restore old term and vote")
+    require(len(suffix) == 6, "campaign extension missing")
+    staged, synced, leader, voter, *responses = suffix
+    require([(r["node"], r["act"]) for r in suffix] == [
+        ("a", "Timeout"), ("a", "PersistCompleted"), ("b", "HandleRVReq"),
+        ("c", "HandleRVReq"), ("a", "HandleRVResp"), ("a", "HandleRVResp")],
+        "campaign actor or action mismatch")
+    require(staged["post"]["durable"] == recovered and not staged["effects"]["send"],
+            "request published before durable self-vote")
+    require(synced["post"]["durable"] == dict(recovered, term=2, votedFor="a"),
+            "unexpected self-vote or change to recovered prefix")
+    requests = synced["effects"]["send"]
+    require(len(requests) == 2 and {q["to"] for q in requests} == {"b", "c"} and
+            len({q["request_id"] for q in requests}) == 2 and
+            all(q["kind"] == "RVReq" and q["candidate"] == "a" and q["term"] == 2 and
+                q["last_index"] == 1 and q["last_term"] == 1 for q in requests),
+            "missing or misidentified restarted campaign")
+    for row, original in ((leader, prefix[-1]), (voter, prefix[-2])):
+        req = next(q for q in requests if q["to"] == row["node"])
+        replies = row["effects"]["send"]
+        require(row["post"]["durable"] == original["post"]["durable"]
+                and row["post"]["durable"]["votedFor"] == "b"
+                and len(replies) == 1 and replies[0]["kind"] == "RVResp"
+                and replies[0]["term"] == 2 and replies[0]["to"] == "a"
+                and replies[0]["positive"] is False
+                and replies[0]["request_id"] == req["request_id"],
+                "missing correlated denial or changed durable voter")
+    require(leader["post"]["role"] == "Leader" and
+            all(r["post"]["role"] == "Candidate" and not r["effects"]["send"]
+                and r["post"]["durable"] == synced["post"]["durable"] for r in responses),
+            "rejected campaign displaced the leader")
+
+
+def extend_replay(runner, commands, document, prefix):
+    # Remove the earlier term-1 request queued for c. The two denials must
+    # correspond to this campaign, not a delayed request from the old term.
+    commands = commands + ["drop a c RVReq", "timeout a", "complete a",
+                           "deliver a b RVReq", "deliver a c RVReq",
+                           "deliver b a RVResp", "deliver c a RVResp"]
+    run = subprocess.run([str(runner), "--replay-inputs"], input="\n".join(commands)+"\n",
+                         capture_output=True, text=True, timeout=30, check=False)
+    require(run.returncode == 0, "restart replay rejected: " + run.stderr.strip())
+    rows = [json.loads(line) for line in run.stdout.splitlines()]
+    require(rows[:len(prefix)] == prefix, "extension changed reviewed prefix")
+    suffix = rows[len(prefix):]
+    check_restarted_campaign(document, prefix, suffix)
+    for index, field, value in [(2, "positive", True), (3, "request_id", -1), (1, "term", 3)]:
+        changed = copy.deepcopy(suffix)
+        changed[index]["effects"]["send"][0][field] = value
+        try:
+            check_restarted_campaign(document, prefix, changed)
+        except ProjectionMismatch:
+            continue
+        raise ProjectionMismatch(f"campaign mutation escaped: {field}")
+    print("Compiled-only restart extension: two correlated denials, three mutations rejected.")
+
+
 def main():
     if len(sys.argv) != 4:
         raise ProjectionMismatch("usage: split_fsync_relation.py RUNNER MODEL CONFIG")
@@ -605,6 +669,7 @@ def main():
     compare_combined_candidate_and_follower_failures(rows, False)
     compare(document, rows)
     transitions = check_relation(document, rows)
+    extend_replay(runner, commands, document, rows)
     handled_at = check_request_conservation(document, rows)
     request_mutations = check_request_conservation_mutations(document, rows)
     mutations = check_mutations(document, rows)

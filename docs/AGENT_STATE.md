@@ -51,6 +51,15 @@ TESTED an empty-probe stall before and after the host scheduling change. Release
 2. Review paired backend results and any performance regressions before changing defaults.
 3. Test native desktop keyboard navigation and pointer input using a display server.
 
+## Split-write restart campaign · formal/restart-projection on #99
+
+TESTED TLC 1.7.4, 297 distinct states, expected reachability violation at a durable term-three campaign. Compiled replay campaigns instead in term two, with two correlated rejections. Three additional mutations rejected. Release and sanitizer suites passed 309/309. [Restart observations](raft-split-fsync-simulation-obligations.md) preserve both unmatched term-only boundaries. No full refinement or physical crash claim.
+
+**Next three actions**
+1. Verify both model and regular CI on the exact head.
+2. Check delayed stale requests at another crash cut.
+3. Review combined-write model semantics separately.
+
 ## Outcome retention · storage/receipt-window on #96
 
 VERIFIED main #95 at 22391e8, push 52004223640, 302 Linux, 302 Windows and 300 sanitizer tests. #96 fix/gcc15-wal b8f8561 Linux job 160793080724 reproduced the GCC 15.2 parent warning and compiled the revised WAL under identical strict flags.

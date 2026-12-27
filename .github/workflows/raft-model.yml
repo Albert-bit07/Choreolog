@@ -121,6 +121,25 @@ jobs:
           timeout 240s java -Xmx3g -XX:+UseParallelGC -jar "$RUNNER_TEMP/tla2tools.jar" \
             -config ChoreoRaftDualPersistenceFaults.cfg -workers 2 ChoreoRaftDualPersistenceFaults.tla
 
+      - name: Check the term-only restart and require a durable term-three campaign
+        shell: bash
+        working-directory: formal/raft
+        run: |
+          set -euo pipefail
+          model=ChoreoRaftRestartCampaign.tla
+          timeout 90s java -Xmx1g -jar "$RUNNER_TEMP/tla2tools.jar" \
+            -config RestartCampaign.cfg -workers 2 "$model"
+          cfg="$RUNNER_TEMP/ReachRestart.cfg"
+          cp RestartCampaign.cfg "$cfg"
+          printf '\nINVARIANT NoRestartCampaign\n' >> "$cfg"
+          result=0
+          log="$RUNNER_TEMP/restart-campaign.txt"
+          timeout 90s java -Xmx1g -jar "$RUNNER_TEMP/tla2tools.jar" \
+            -config "$cfg" -workers 2 "$model" > "$log" 2>&1 || result=$?
+          cat "$log"
+          test "$result" = 12
+          grep -Fq 'Invariant NoRestartCampaign is violated' "$log"
+
       - name: Require both failed writes and third-peer quorum in one TLC behavior
         shell: bash
         working-directory: formal/raft
