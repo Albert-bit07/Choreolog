@@ -163,6 +163,38 @@ def run(binary, worker, root):
         check((after["commit"], after["hash"]) == (final["commit"], final["hash"]),
               "workflow retry changed committed state")
         print("PASS", after, flush=True)
+
+        # Age the committed create out of the receipt window using the shipped
+        # CLI, then ask a fresh workflow to retry the exact same operation.
+        for i in range(256):
+            receipt = cli(leader, "add-dancer", "--command-id", f"age-{i}",
+                          "--id", f"d{i}", "--x-mm", str(i+1), "--y-mm", "2000",
+                          "--count", "1")
+            check(receipt.returncode == 0 and
+                  receipt.stdout.startswith(f"committed index={after['commit']+i+1} hash="),
+                  (receipt.stdout, receipt.stderr))
+        _, aged = wait(lambda: agree(after["commit"]+256))
+        launch("expired", "RehearsalWorkflow", {"Commands": [create]})
+
+        def failed():
+            state = json.loads(workflow("describe", "expired"))
+            return state["workflowExecutionInfo"]["status"].endswith("FAILED")
+
+        wait(failed, seconds=30)
+        history = json.loads(workflow("show", "expired"))
+        events = history["events"]
+        failures = [e["activityTaskFailedEventAttributes"] for e in events
+                    if "activityTaskFailedEventAttributes" in e]
+        starts = [e["activityTaskStartedEventAttributes"] for e in events
+                  if "activityTaskStartedEventAttributes" in e]
+        check(len(starts) == 1 and starts[0]["attempt"] == 1, starts)
+        check(len(failures) == 1, failures)
+        info = failures[0]["failure"]["applicationFailureInfo"]
+        check(info["type"] == "ReceiptExpired" and info["nonRetryable"] is True, failures)
+        _, settled = wait(lambda: agree(aged["commit"]))
+        check((aged["commit"], aged["hash"]) == (settled["commit"], settled["hash"]),
+              "expired operation changed committed state")
+        print("PASS expired activity nonretryable at attempt one", settled, flush=True)
     except Exception:
         for name in ("worker", "temporal", "gateway0", "0"):
             path = root / f"{name}.log"
