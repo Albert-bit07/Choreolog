@@ -376,6 +376,8 @@ state::Result<EnqueueResult> CoreReplica::enqueue(const state::Command& command)
 void CoreReplica::handle(const protocol::Frame& frame, const std::string& transport_peer) {
   if (host_.node().halted || failure_ || !known_peer(transport_peer)) return;
   std::optional<raft::Input> input;
+  bool empty_probe_acked = false;
+  bool commit_notice_due = false;
   const auto before_commit = host_.node().durable.commit;
   const auto before_match = host_.node().volatile_state.peers.at(transport_peer).match;
   const auto before_next = host_.node().volatile_state.peers.at(transport_peer).next;
@@ -424,6 +426,9 @@ void CoreReplica::handle(const protocol::Frame& frame, const std::string& transp
       if (!probe || probe->request_id != frame.correlation ||
           m.value().match_index != probe->prev + probe->count)
         return;
+      empty_probe_acked = probe->count == 0;
+      // The majority may also have committed while this request was outstanding.
+      commit_notice_due = probe->request && probe->request->leader_commit < before_commit;
     }
     input = raft::RecvAppendReply{{m.value().term, m.value().follower_id, m.value().success,
                                    m.value().hint_index, frame.correlation, m.value().match_index}};
@@ -451,7 +456,11 @@ void CoreReplica::handle(const protocol::Frame& frame, const std::string& transp
     const auto& progress = host_.node().volatile_state.peers.at(transport_peer);
     const auto last = store().last_log_index();
     const bool advanced = progress.match > before_match || progress.next < before_next;
-    if ((advanced && progress.next <= last) || host_.node().durable.commit > before_commit) {
+    // A proposal may have become durable while a heartbeat occupied this peer's
+    // only probe slot. A validated empty acknowledgement frees it without moving
+    // match or next. Dispatch queued work now, never count it as acknowledged.
+    if (commit_notice_due || ((advanced || empty_probe_acked) && progress.next <= last) ||
+        host_.node().durable.commit > before_commit) {
       auto pumped = drive(raft::HeartbeatTimeout{});
       if (!pumped) return;
       append_effects(output.value(), std::move(pumped.value()));

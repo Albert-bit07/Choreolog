@@ -11,6 +11,17 @@ DEFERRED migration. Transition had a higher median duration in five of six group
 2. Profile transition overhead and compare both TCP backends using identical workloads.
 3. Validate the six dashboard routes with OS-level input on a private display.
 
+## Transition host latency · perf/tcp-pair based on #99
+
+VERIFIED #97 main ededb52 push 52140948646, five jobs, Linux and Windows 306, API audit 304. MERGED #98 bd83391 at 5a00229 after 52140229156. Parents, tree and downstream diffs matched. Push pending. #99 ca275a1 passed 52140584018. #100 4806c9a passed 52141013479 with native X11 placement verified at index 3.
+
+TESTED an empty-probe stall before and after the host scheduling change. Release and ASan+UBSan both passed 310/310. All 1,200 seed hashes unchanged. [TCP measurements](../results/tcp-elections/README.md) include the p99 regression. Legacy remains default.
+
+**Next three actions**
+1. Review the stalled-probe fix against CI and the raw observations.
+2. Complete integration checks after each approved merge.
+3. Investigate component costs and the split-fsync witness boundaries.
+
 ## Simulated storage images · storage/power-images on #97
 
 #96 b8f8561 passed CI 52004774721 and merged as cb47b39. #97 storage/receipt-window 501ca92 CI 52005572120 pending. TESTED 308/308 Release and 308/308 ASan+UBSan on macOS. New [recovery cases](recovery-evidence.md) check every final-record cut, temporary metadata, old/new names, snapshot replacement and compacted WAL recovery with a durable journal. High-risk tests only. No production persistence changes. Device-level power failure and arbitrary write reordering remain unverified.
