@@ -97,6 +97,21 @@ for the model's term-only durable state, establish a global message mapping,
 or justify compound-action stuttering. The existing strict durable-state
 checker remains mandatory.
 
+## A new campaign after the failed grant
+
+The difference in the retained term affects the next election. In both experiments the successor wins with the third peer after two selected old-disk write failures. No intervening leader traffic is delivered to the former leader before its timeout.
+
+|Observation|Split-write model|Combined-write compiled core|
+|---|---|---|
+|Former leader on disk after failed grant|Term 2, no vote|Term 1, vote for self|
+|After restart and timeout|Stages term 3|Stages term 2|
+|After successful self-vote persistence|Two term-3 requests|Two term-2 requests|
+|Subsequent response|Outside the extension|Both voters deny the matching requests, retaining their durable votes for the successor|
+
+[Restart campaign](../formal/raft/ChoreoRaftRestartCampaign.tla) extends the existing model without modifying it. It restarts the former leader **after** the alternative quorum. It restricts the original phase to two terms, permits a third term for the new campaign and checks persistence and fanout. With TLC 1.7.4 the safety pass explored 297 distinct states. A separate expected violation of NoRestartCampaign reaches both requests. See the [model workflow](../.github/workflows/raft-model.yml) for both commands.
+
+The [compiled extension](../scripts/tests/test_tlc_dual_fault_split_fsync_relation.py) replays the unchanged compiled prefix, explicitly drops a delayed term-one request to the third peer and verifies request IDs on both denials. It rejects mutations to the term, response identity and grant. The original compiled schedule restarts the former leader earlier and delivers no inputs to it until after election. These are two bounded continuations, with different restart timing and different wire terms. Neither a common complete-state relation nor a common wire trace follows. This does not reproduce a physical disk failure.
+
 ## Next experiments
 
 1. Generate a TLC witness with a crash/restart *after* the term-only fsync
