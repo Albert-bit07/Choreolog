@@ -1,5 +1,14 @@
 # Agent progress ledger
 
+## Simulated storage images · storage/power-images on #97
+
+#96 b8f8561 passed CI 52004774721 and merged as cb47b39. #97 storage/receipt-window 501ca92 CI 52005572120 pending. TESTED 308/308 Release and 308/308 ASan+UBSan on macOS. New [recovery cases](recovery-evidence.md) check every final-record cut, temporary metadata, old/new names, snapshot replacement and compacted WAL recovery with a durable journal. High-risk tests only. No production persistence changes. Device-level power failure and arbitrary write reordering remain unverified.
+
+**Next three actions**
+1. Inspect Linux and Windows crash-image runs.
+2. Review paired backend results and any performance regressions before changing defaults.
+3. Test native desktop keyboard navigation and pointer input using a display server.
+
 ## Outcome retention · storage/receipt-window on #96
 
 VERIFIED main #95 at 22391e8, push 52004223640, 302 Linux, 302 Windows and 300 sanitizer tests. #96 fix/gcc15-wal b8f8561 Linux job 160793080724 reproduced the GCC 15.2 parent warning and compiled the revised WAL under identical strict flags.
