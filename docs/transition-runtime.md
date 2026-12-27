@@ -157,5 +157,21 @@ The v1 trace serializer/checker and TLA+ models still have no snapshot transitio
 mapping. New snapshot inputs are explicitly refused by v1 trace serialization,
 even if they have no effects. Snapshot-aware formal modeling/refinement,
 dynamic membership, Byzantine defense, certificate lifecycle
-and a durable receipt retention policy remain separate work. Passing these
+and bounded total retry identity storage remain separate work. Passing these
 integration tests does not prove production consensus safety under every schedule.
+
+## Default migration checklist
+
+The selection remains explicit in the desktop launcher and Compose fixtures. Keep legacy as the configuration default until the remaining rows close and the separate default-change review passes.
+
+|Gate|How to verify|Limit|
+|---|---|---|
+|Shared TCP elections|Run ClusterTest and TransitionElectionTest with the same operations, timers and seeds. Require replacement leadership and replica agreement. Exercise each 2–1 cut, require the isolated commit and hash to remain unchanged and require convergence through the majority write.|Three servers in one test process. A no-op can advance the commit index, so check successful command responses too.|
+|Independent processes|Run scripts/demo/elections.py for each engine and repeat the ClusterSmoke client failover test.|Time and OS scheduling vary. The process case cannot replace deterministic delayed-reply tests.|
+|Compiled replicas|Run [1,200 paired schedules](../results/paired/README.md), compare expected hashes, common prefixes, retry indexes and recovery.|Controlled delivery with snapshots disabled. Schedule coverage is finite.|
+|Snapshot and store behavior|Compare CoreReplicaTest, TransitionClusterTest and the [receipt upgrade boundary](receipt-retention.md) against the legacy compaction and replay cases.|Exact old IDs still consume space. A v4 writer rules out rollback to a binary that only understands v3.|
+|Transport identity|Run PeerTlsTest and TransitionPeerTlsTest. Check the same certificate rejection, forged identity and authenticated failover cases.|Outbound member mismatch and overlapping trust rotation need explicit transition coverage.|
+|Remaining legacy cases|Map split votes, staggered partitions, unmatched suffixes, corruption and failed persistence schedules to equivalent transition assertions. Check fixed-leader startup and client compatibility separately.|Fixed-leader tests cannot run unchanged with elections required. Keep those configurations explicitly on legacy until a reviewed compatibility policy exists.|
+|Performance|Compare identical three-process, election-enabled workloads. Include outliers, per-run variance and throughput. Compare recovery and snapshot transfer separately.|A lower median does not explain a tail regression.|
+
+For a dry run, copy the entire stopped cluster into a private test environment, preserve all node IDs and unique data directories, and keep it isolated from the original peers. Verify one leader, matching applied state and duplicate behavior after a coordinated start. Exercise a majority write, failover and lagging follower restart there. Never run two live clusters against the same stores. A local compatibility test does not establish rolling upgrade safety.
