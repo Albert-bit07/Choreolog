@@ -127,6 +127,35 @@ class CoreReplicaTest : public testing::Test {
   }
 };
 
+TEST_F(CoreReplicaTest, ProposalBehindEmptyProbesCommitsWithoutAnotherTimerTick) {
+  converge();
+  nodes[0]->heartbeat();
+  ASSERT_EQ(messages.size(), 2u);
+  for (const auto& delivery : messages) {
+    ASSERT_EQ(delivery.frame.type, protocol::MessageType::AppendEntries);
+    auto request = protocol::decode_append_entries(delivery.frame.payload);
+    ASSERT_TRUE(request);
+    ASSERT_TRUE(request.value().entries.empty());
+  }
+  auto proposal = nodes[0]->enqueue(create());
+  ASSERT_TRUE(proposal);
+  ASSERT_FALSE(proposal.value().committed);
+  ASSERT_EQ(messages.size(), 2u);
+  // Both probes were sent before the proposal. Their replies cannot commit it.
+  isolated[1] = isolated[2] = true;
+  auto probes = messages;
+  deliver();
+  EXPECT_EQ(nodes[0]->store().engine().state().receipts.count("create"), 0u);
+  isolated[1] = isolated[2] = false;
+  messages = std::move(probes);
+  deliver();
+  for (const auto& node : nodes) {
+    const auto& receipts = node->store().engine().state().receipts;
+    ASSERT_EQ(receipts.count("create"), 1u);
+    EXPECT_EQ(receipts.at("create").index, proposal.value().event.index.value());
+  }
+}
+
 TEST_F(CoreReplicaTest, MajorityCommitAndDurableRetryReceiptSurviveLeaderReopen) {
   isolated[1] = isolated[2] = true;
   auto first = nodes[0]->enqueue(create());
