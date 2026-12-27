@@ -201,7 +201,7 @@ jobs:
           fi
           for engine in legacy transition; do
             strace -f -c -w -o "reports/components/$engine-syscalls.txt" \
-              python3 scripts/cluster_tcp.py build/perf/cpp-runtime --engine "$engine" --runs 1 --count 50 \
+              python3 scripts/demo/elections.py build/perf/cpp-runtime "$engine" --seed 18 \
               > "reports/components/$engine-traced.jsonl"
             cat "reports/components/$engine-syscalls.txt"
           done
