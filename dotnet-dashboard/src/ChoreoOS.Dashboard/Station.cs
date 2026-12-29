@@ -111,6 +111,8 @@ public sealed class Station(ICluster cluster)
     public List<Stage> Observed { get; } = [];
     public Queue<double> Latencies { get; } = new();
     public Queue<double> Rates { get; } = new();
+    public string? ExpiredOperation { get; private set; }
+    public void AcknowledgeExpiry() => ExpiredOperation = null;
     public SubmitCommandRequest? Uncertain { get; private set; }
     long previous;
     string? leaderKey;
@@ -165,6 +167,8 @@ public sealed class Station(ICluster cluster)
 
     public async Task<SubmitCommandResponse> Send(SubmitCommandRequest request, CancellationToken token)
     {
+        if (ExpiredOperation != null)
+            throw new InvalidOperationException($"Review expired operation {ExpiredOperation} first.");
         if (Uncertain != null && !Uncertain.Equals(request))
             throw new InvalidOperationException("Resolve the pending operation before starting another.");
         var start = Stopwatch.GetTimestamp();
@@ -177,6 +181,14 @@ public sealed class Station(ICluster cluster)
             if (Latencies.Count > 512) Latencies.Dequeue();
             Uncertain = null;
             return receipt;
+        }
+        catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition &&
+            e.Trailers.Any(t => t.Key == "choreoos-error-code" && t.Value == "ReceiptExpired"))
+        {
+            ExpiredOperation = request.OperationId;
+            Uncertain = null;
+            throw new InvalidOperationException(
+                $"Receipt expired for {ExpiredOperation}. Check the committed state before issuing a new command.", e);
         }
         catch (RpcException e) when (e.StatusCode is StatusCode.InvalidArgument or
             StatusCode.AlreadyExists or StatusCode.PermissionDenied or StatusCode.FailedPrecondition)

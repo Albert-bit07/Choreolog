@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Expiry across Temporal and Studio · temporal/expired-retry on #102
+
+VERIFIED #100 native input in 52141013479 and #102 gateway histogram in 52141483052. Independent #101 passed both 52141421091 and deployment 52141420449. The original workflow result survived container restart, retry returned index 2 and all three replicas agreed at index 3.
+
+TESTED the live SQLite workflow fixture after 256 additional CLI commands. History recorded one failed activity attempt with nonretryable ReceiptExpired and the cluster stayed at 260, hash ffa17c08f724e5fa. Local dashboard build had zero warnings and the headless smoke passed failover and worker retry #11. The Studio expiry guard uses a simulated RPC exception in this smoke. It is session-local.
+
+**Next three actions**
+1. Verify the new workflow history assertions and native test on Linux.
+2. Check restart-projection and performance PRs independently.
+3. Update release evidence after approved integrations.
+
 ## Gateway observations · observability/submit on #100
 
 TESTED locally across ephemeral mTLS connections. The gateway counted 264 authorized attempts with one expired retry error. gRPC may collapse repeated headers before validation. .NET dashboard and worker smoke emitted ten gateway trace lines and passed failover and duplicate recovery. Both isolated CTest suites passed 309/309. Read [scope and interval semantics](gateway-observability.md). Context reaches the gateway, then only numeric correlation travels to the node. No peer span or collector claim.

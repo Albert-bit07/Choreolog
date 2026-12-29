@@ -21,6 +21,17 @@ try { await faulty.Send(pending,default); throw new Exception("timeout missing")
 catch (TimeoutException) { Check(faulty.Uncertain?.Equals(pending)==true,"retry ID lost"); }
 try { await faulty.Send(new SubmitCommandRequest{OperationId="other"},default); throw new Exception("retry overwritten"); }
 catch (InvalidOperationException) { }
+var expired = new Station(new Expired());
+try { await expired.Send(pending,default); throw new Exception("expiry missing"); }
+catch (InvalidOperationException e) when (e.InnerException is Grpc.Core.RpcException)
+{
+    Check(expired.Uncertain==null && expired.ExpiredOperation==pending.OperationId,"expired ID lost");
+}
+try { await expired.Send(pending,default); throw new Exception("expiry ignored"); }
+catch (InvalidOperationException e) when (e.InnerException==null) { }
+expired.AcknowledgeExpiry();
+Check(expired.ExpiredOperation==null && expired.Latencies.Count==0,"false success after expiry");
+
 using var cancelled = new CancellationTokenSource();
 cancelled.Cancel();
 try { await faulty.Poll(cancelled.Token); throw new Exception("cancellation ignored"); }
@@ -208,4 +219,13 @@ sealed class Ambiguous : ICluster
     public Task<Frame> Observe(CancellationToken token) => Task.FromCanceled<Frame>(token);
     public Task<SubmitCommandResponse> Submit(SubmitCommandRequest request,CancellationToken token) =>
         Task.FromException<SubmitCommandResponse>(new TimeoutException());
+}
+
+sealed class Expired : ICluster
+{
+    public Task<Frame> Observe(CancellationToken token) => throw new NotSupportedException();
+    public Task<SubmitCommandResponse> Submit(SubmitCommandRequest request,CancellationToken token) =>
+        Task.FromException<SubmitCommandResponse>(new Grpc.Core.RpcException(
+            new Grpc.Core.Status(Grpc.Core.StatusCode.FailedPrecondition,"expired"),
+            new Grpc.Core.Metadata { { "choreoos-error-code", "ReceiptExpired" } }));
 }

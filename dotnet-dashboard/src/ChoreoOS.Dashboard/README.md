@@ -15,3 +15,5 @@ Workflows lists recent runs on choreolog-v1. Enter an ID to inspect progress, re
 Use Ctrl+1 through Ctrl+6 to switch views. In Studio, Ctrl+D selects the dancer or formation ID and Ctrl+Enter submits the current command. On macOS use Command in place of Ctrl. Coordinates can be entered without pointing at the stage.
 
 The management CI job runs scripts/tests/native_desktop.sh on a private Linux X11 display. It drives the packaged window with keyboard and pointer input, checks the dancer coordinates by quorum read and saves normal and compact captures in native-desktop. This is separate from the Avalonia headless suite. Manual screen reader and native macOS and Windows checks remain open.
+
+A timeout preserves the operation for an identical retry. ReceiptExpired instead displays the expired ID and blocks new Studio submissions until you review the state and acknowledge the warning. Acknowledging sends nothing. The next submission creates a new ID. The warning is session-local and cannot determine whether a replacement action is appropriate.

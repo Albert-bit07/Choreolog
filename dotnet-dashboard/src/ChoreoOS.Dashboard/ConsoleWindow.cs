@@ -30,6 +30,7 @@ public sealed class ConsoleWindow : Window
     readonly TextBlock stageTitle=Txt("",16,Ink,true), stageDetail=Txt("",13,Muted);
     readonly ContentControl live=new(), detail=new();
     readonly StackPanel menu=Stack();
+    readonly Button reviewed=ButtonFor("I reviewed the expired operation");
     readonly Button send=ButtonFor("Submit command");
     readonly List<string> lab = [];
     int page;
@@ -117,6 +118,11 @@ public sealed class ConsoleWindow : Window
         plot.Selected=(a,b)=>{x.Text=a.ToString();y.Text=b.ToString();};
         action.SelectionChanged+=(_,_)=>UpdateFields();
         send.Background=Mint;send.Foreground=Base;
+        reviewed.Click+=(_,_)=>{
+            vm.AcknowledgeExpiry();
+            feedback.Text="No command sent. The next submission will use a new operation ID.";
+            Paint();
+        };
         send.Click+=async (_,_)=>await Submit();
         foreach(var (control,name) in new (Control,string)[]{
             (action,"Command type"),(show,"Choreography ID"),(dancer,"Dancer or formation ID"),
@@ -167,14 +173,14 @@ public sealed class ConsoleWindow : Window
         if(index is 0 or 1)
         {
             // These controls are reused across views. Detach each visual before reparenting it.
-            foreach(var c in new Control[]{plot,stageTitle,stageDetail,action,show,dancer,x,y,coords,members,send,feedback})
+            foreach(var c in new Control[]{plot,stageTitle,stageDetail,action,show,dancer,x,y,coords,members,send,feedback,reviewed})
                 if(c.Parent is Avalonia.Controls.Panel p) p.Children.Remove(c);
             var stage=Card(Stack(stageTitle,plot,stageDetail));
             if(index==0) detail.Content=stage;
             else
             {
                 var form=Card(Stack(Txt("COMMAND",12,Mint,true),action,show,dancer,
-                    coords,Row("*,*",x,y),members,send,feedback));
+                    coords,Row("*,*",x,y),members,send,feedback,reviewed));
                 detail.Content=Row("*,275",stage,form);
             }
         }
@@ -220,7 +226,9 @@ public sealed class ConsoleWindow : Window
             action.IsEnabled=s?.Width>0 && vm.Uncertain==null && !busy;
             UpdateFields();
             show.IsReadOnly=s?.Width>0;
-            send.IsEnabled=!busy && s!=null;
+            reviewed.IsVisible=vm.ExpiredOperation!=null;
+            reviewed.IsEnabled=!busy && s!=null;
+            send.IsEnabled=!busy && s!=null && !reviewed.IsVisible;
             send.Content=vm.Uncertain==null?"Submit command":"Retry same operation";
         }
         if (page==0 && state!=null)
@@ -296,7 +304,7 @@ public sealed class ConsoleWindow : Window
 
     public async Task Submit()
     {
-        if (busy || vm.Current?.Stage==null) return;
+        if (busy || vm.Current?.Stage==null || vm.ExpiredOperation!=null) return;
         busy=true;
         send.IsEnabled=false;
         try
