@@ -39,3 +39,9 @@ CHOREO_DISPOSABLE_STACK=1 python3 deploy/preservation.py
 ```
 
 The test writes a choreography and restarts the named running containers in dependency order, including PostgreSQL and all three replicas. It keeps volumes and skips the one-shot schema and namespace jobs. It requires the original workflow result after restart, the original command index on retry in a second workflow, and agreement between a quorum read and all three replicas. A new election can append a no-op. The check allows that index change across restart and rejects a second mutation during retry. This exercise covers process restarts with retained volumes. Backup restoration, host loss and rolling upgrades remain separate tests.
+
+## Evidence for a release candidate
+
+Keep the commit SHA and the output of both checks. Compare the workflow ID, the original operation index, the retry index and all three hashes. The workflow result must remain retrievable after the PostgreSQL restart. A changed leader term or a higher commit index alone cannot establish that a command ran twice. The [acceptance matrix](../docs/product-status.md) describes the separate desktop and deployment checks.
+
+On a disposable host, `docker compose down` with the same COMPOSE_FILE stops the project and preserves named volumes. Avoid the volume removal flag when retaining evidence. Confirm service shutdown with `docker compose ps -a`.
