@@ -166,12 +166,34 @@ try
 
     var follower = Enumerable.Range(0, nodes.Length)
         .First(i => i != firstLeader.Index);
+    async Task CheckFollowerReadAsync()
+    {
+        // Convergence uses the cluster client's separate set of channels.
+        // Establish readiness on the exact channel that must reject this read.
+        var direct = connections[follower].Client;
+        var status = await direct.GetNodeStatusAsync(new GetNodeStatusRequest(),
+            new CallOptions(deadline: DateTime.UtcNow.AddSeconds(5)).WithWaitForReady());
+        Require(status.Ready && status.NodeId == nodes[follower].Id &&
+                status.Role == "follower" && status.CommitIndex >= first.CommittedIndex,
+                $"expected a caught-up follower on the direct channel, observed {status}");
+        await ExpectRpcAsync(async () =>
+        {
+            await direct.GetStateAsync(new GetStateRequest { RequireLeader = true },
+                deadline: DateTime.UtcNow.AddSeconds(5));
+        }, StatusCode.FailedPrecondition);
+    }
+
+    await CheckFollowerReadAsync();
+    nodes[follower].StopGateway();
     await ExpectRpcAsync(async () =>
     {
-        await connections[follower].Client.GetStateAsync(
-            new GetStateRequest { RequireLeader = true },
-            deadline: DateTime.UtcNow.AddSeconds(5));
-    }, StatusCode.FailedPrecondition);
+        await connections[follower].Client.GetNodeStatusAsync(
+            new GetNodeStatusRequest(), deadline: DateTime.UtcNow.AddSeconds(5));
+    }, StatusCode.Unavailable);
+    nodes[follower].StartGateway(gatewayBinary);
+    Console.WriteLine("Restarted follower gateway after confirmed transport refusal");
+    await CheckFollowerReadAsync();
+    Console.WriteLine("Direct channel reconnected and follower rejected the leader-only read");
     await ExpectRpcAsync(async () =>
     {
         await connections[follower].Client.SubmitCommandAsync(
@@ -376,6 +398,13 @@ internal sealed class RunningNode : IDisposable
         _node = Process.Start(nodeStart)
             ?? throw new InvalidOperationException("failed to launch native node");
 
+        StartGateway(gatewayBinary);
+    }
+
+    public void StartGateway(string gatewayBinary)
+    {
+        if (_gateway != null || !Alive)
+            throw new InvalidOperationException("expected a live node without a gateway");
         var gatewayStart = new ProcessStartInfo(gatewayBinary) {
             UseShellExecute = false, CreateNoWindow = true
         };
@@ -385,25 +414,30 @@ internal sealed class RunningNode : IDisposable
             ?? throw new InvalidOperationException("failed to launch management gateway");
     }
 
+    private static void StopProcess(Process? process)
+    {
+        if (process is null) return;
+        if (!process.HasExited)
+        {
+            process.Kill(entireProcessTree: true);
+            if (!process.WaitForExit(10000))
+            {
+                throw new TimeoutException("child process did not terminate");
+            }
+        }
+        process.Dispose();
+    }
+
+    public void StopGateway()
+    {
+        StopProcess(_gateway);
+        _gateway = null;
+    }
+
     public void Stop()
     {
-        foreach (var process in new[] { _gateway, _node })
-        {
-            if (process is null)
-            {
-                continue;
-            }
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-                if (!process.WaitForExit(10000))
-                {
-                    throw new TimeoutException("child process did not terminate");
-                }
-            }
-            process.Dispose();
-        }
-        _gateway = null;
+        StopGateway();
+        StopProcess(_node);
         _node = null;
     }
 

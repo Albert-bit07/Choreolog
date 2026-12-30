@@ -11,6 +11,17 @@ TESTED the live SQLite workflow fixture after 256 additional CLI commands. Histo
 2. Check restart-projection and performance PRs independently.
 3. Update release evidence after approved integrations.
 
+## Direct gateway readiness · tests/management-readiness on #105
+
+VERIFIED #102 main 98e5515 push 52183176736, #101 main 41f3f71 push 52188777380 and #103 main 1fceef3 push 52190426094. #104 main 6d5149b passed model 52191283596. In push 52191283606 the legacy TCP partition case failed before isolation, then passed in unchanged sanitizer rerun 161394177168 (308/308). Locally 25 consecutive sanitizer trials on that revision passed. The original transport error was not logged. Root cause unresolved.
+
+MERGE HOLD #105 main ce4e600 push 52572611853. In job 162668360087 a follower read received Unavailable instead of FailedPrecondition. Convergence uses separate channels. A local gateway-only restart followed by an immediate read reproduced connection refusal. The original CI timing is unknown. The revised fixture waits for readiness on the actual channel and checks identity, role and commit. It still requires the exact read rejection before and after restart and a refused status request while offline. Local plaintext legacy and transition smokes passed. The macOS .NET client could not create its temporary keychain. Linux CI must cover mTLS.
+
+**Next three actions**
+1. Check authenticated restart and the original failure on Linux.
+2. Verify all downstream diffs before resuming the paused queue.
+3. Capture error details for any future partition failure without retrying the writes.
+
 ## Gateway observations · observability/submit on #100
 
 TESTED locally across ephemeral mTLS connections. The gateway counted 264 authorized attempts with one expired retry error. gRPC may collapse repeated headers before validation. .NET dashboard and worker smoke emitted ten gateway trace lines and passed failover and duplicate recovery. Both isolated CTest suites passed 309/309. Read [scope and interval semantics](gateway-observability.md). Context reaches the gateway, then only numeric correlation travels to the node. No peer span or collector claim.
