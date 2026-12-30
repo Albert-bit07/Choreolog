@@ -83,6 +83,7 @@ for view in 1 3 4 5 6; do
     fi
     capture "view-$view" "$2"
 done
+python3 scripts/tests/stage_target.py "$2"
 xdotool key alt+F4
 wait "$launcher"
 echo "PASS native X11 keyboard submission, stage click, compact layout and navigation"

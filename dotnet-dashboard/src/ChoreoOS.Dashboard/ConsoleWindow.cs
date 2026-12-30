@@ -41,11 +41,23 @@ public sealed class ConsoleWindow : Window
     string election="—", resumed="—", finalIndex="—";
     string? labResult,verificationId;
     readonly TextBlock coords=Txt("Position in millimetres",12,Muted);
+    void SetCoordinates(int a,int b)
+    {
+        x.Text=a.ToString();
+        y.Text=b.ToString();
+    }
+    void UpdateTarget()
+    {
+        plot.SetTarget(plot.Selected!=null && int.TryParse(x.Text,out var a) &&
+            int.TryParse(y.Text,out var b) ? (a,b) : null);
+    }
     void UpdateFields()
     {
         x.IsVisible=y.IsVisible=coords.IsVisible=action.SelectedIndex is 1 or 2;
         dancer.IsVisible=action.SelectedIndex>0;
         members.IsVisible=action.SelectedIndex==4;
+        plot.Selected=page==1 && coords.IsVisible ? SetCoordinates : null;
+        UpdateTarget();
     }
     readonly bool autoPoll;
     readonly TextBlock workflowText=Txt("Select Refresh to connect to Temporal.",14,Muted);
@@ -130,7 +142,8 @@ public sealed class ConsoleWindow : Window
         var railFrame=new Border {Background=Brush.Parse("#101C26"),Child=rail,Padding=new Thickness(18,30)};
         viewport.Content=main;
         Content=Row("212,*",railFrame,viewport);
-        plot.Selected=(a,b)=>{x.Text=a.ToString();y.Text=b.ToString();};
+        x.TextChanging+=(_,_)=>UpdateTarget();
+        y.TextChanging+=(_,_)=>UpdateTarget();
         action.SelectionChanged+=(_,_)=>UpdateFields();
         send.Background=Mint;send.Foreground=Base;
         reviewed.Click+=(_,_)=>{

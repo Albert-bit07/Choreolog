@@ -243,6 +243,8 @@ try
     window.Navigate(4);
     var lab=window.RunLab();
     window.Navigate(0);
+    Check(window.GetVisualDescendants().OfType<StagePlot>().Single().Selected==null,
+        "Overview must not edit Studio coordinates");
     Pump(lab);
     window.Navigate(4);
     Check(window.Title?.EndsWith("Passed")==true,"isolated recovery lab failed");

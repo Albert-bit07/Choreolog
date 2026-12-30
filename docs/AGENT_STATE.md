@@ -31,6 +31,15 @@ TESTED the live SQLite workflow fixture after 256 additional CLI commands. Histo
 2. Check restart-projection and performance PRs independently.
 3. Update release evidence after approved integrations.
 
+## Resize-safe Studio selection · desktop/stage-target on #112
+
+Observed in the native capture from job 163294961097 that resizing moved the committed dancer to (403, 362) but left the white ring at (540, 350). The regression check passed before resize and failed after resize on that artifact. Project the coordinate fields from stage millimetres using the current bounds. Keep Overview read-only. Use the native fixture for the ring check and the headless fixture for the read-only callback.
+
+**Next three actions**
+1. Verify the regression on new native frames and inspect the compact capture.
+2. Check that the quorum read still matches the submitted coordinates.
+3. Keep native Windows, macOS and assistive technology as separate evidence gaps.
+
 ## Direct gateway readiness · tests/management-readiness on #105
 
 VERIFIED #102 main 98e5515 push 52183176736, #101 main 41f3f71 push 52188777380 and #103 main 1fceef3 push 52190426094. #104 main 6d5149b passed model 52191283596. In push 52191283606 the legacy TCP partition case failed before isolation, then passed in unchanged sanitizer rerun 161394177168 (308/308). Locally 25 consecutive sanitizer trials on that revision passed. The original transport error was not logged. Root cause unresolved.
