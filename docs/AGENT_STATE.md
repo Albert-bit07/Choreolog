@@ -126,6 +126,15 @@ TESTED on Apple Clang 21. All 303 Release and 303 ASan+UBSan tests passed, inclu
 2. Test retry expiry across staged batches, snapshot transfer and restart.
 3. Exercise lost writes and unsynced directory replacement during recovery.
 
+## Peer authentication parity · tests/tls-parity on #108
+
+VERIFIED #102 main 98e5515 in push 52183176736. #108 passed 52182889099. TESTED startup validation, wrong-member routing and overlapping-trust rotation three times each per engine. Before stacking, two unrelated local sanitizer cases timed out (split-fsync and fixed-leader recovery) and passed on unchanged rerun. On #108 plus this patch both Release and ASan+UBSan passed all 314 tests. GCC rejected the unbraced conditional around EXPECT_EQ in run 52188988320. Added braces without changing the assertion or warnings. Overlapping trust covers a restarted follower, without live reload or removing the old root.
+
+**Next three actions**
+1. Check the PR on Windows and Linux.
+2. Recheck authenticated failover on the integrated heartbeat change.
+3. Keep the default unchanged while legacy-only scenarios remain.
+
 ## Shared TCP parity · tests/tcp-parity on #100
 
 VERIFIED #100 main 8f3f0dd in push 52181992171. TESTED both engines with the same leader replacement and three partition cuts over loopback. Require successful command replies and convergence through the returned indexes. Local Release and ASan+UBSan passed 311/311 each. All four cases also passed three consecutive Release runs. This exercises three server threads in one process. Legacy remains the default.
