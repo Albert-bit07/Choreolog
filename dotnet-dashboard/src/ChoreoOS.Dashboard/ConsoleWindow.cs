@@ -227,6 +227,40 @@ public sealed class ConsoleWindow : Window
     static Control Stat(string label,string value,IBrush? color=null) =>
         Card(Stack(Txt(label.ToUpperInvariant(),11,Muted,true),Txt(value,23,color??Ink,true)));
 
+    (ulong Index,string Raw)[] renderedEvents=[];
+    string? renderedLeadership;
+    void PaintTimeline(Frame state)
+    {
+        var leadership=string.Join("\n",vm.Transitions.Take(6));
+        var records=state.Events.Reverse().Select(e=>(e.Index,Raw:e.CanonicalEvent)).ToArray();
+        // Leave focused controls, text selection and open details alone when polling.
+        if(live.Content!=null && leadership==renderedLeadership && records.SequenceEqual(renderedEvents))
+            return;
+        renderedEvents=records;
+        renderedLeadership=leadership;
+        var events=Stack(Txt("COMMITTED   /   LATEST FIRST",12,Mint,true));
+        foreach(var (index,raw) in records)
+        {
+            var (title,context)=Timeline.Describe(raw);
+            var text=new SelectableTextBlock {Text=raw,Foreground=Muted,FontSize=13,
+                TextWrapping=TextWrapping.Wrap,IsVisible=false};
+            var toggle=ButtonFor("Details");
+            AutomationProperties.SetName(toggle,$"Show event {index} details");
+            toggle.Click+=(_,_)=>{
+                text.IsVisible=!text.IsVisible;
+                toggle.Content=text.IsVisible?"Hide":"Details";
+                AutomationProperties.SetName(toggle,$"{(text.IsVisible?"Hide":"Show")} event {index} details");
+            };
+            var summary=Stack(Txt(title,14,Ink,true),Txt(context,12,Muted));
+            summary.Spacing=3;
+            events.Children.Add(Row("48,*,Auto",Txt($"#{index}",14,Mint,true),summary,toggle));
+            events.Children.Add(text);
+        }
+        if(records.Length==0) events.Children.Add(Txt("No retained events available.",14,Muted));
+        live.Content=Stack(Card(Stack(Txt("Observed leadership",16,Ink,true),
+            Txt(leadership,14,Muted))),Card(events));
+    }
+
     public void Paint()
     {
         var state=vm.Current;
@@ -275,12 +309,7 @@ public sealed class ConsoleWindow : Window
         }
         if(page==2 && state!=null)
         {
-            var events=Stack(Txt("COMMITTED   /   LATEST FIRST",12,Mint,true));
-            foreach(var item in state.Events.Reverse())
-                events.Children.Add(Row("62,*",Txt($"#{item.Index}",14,Mint,true),Txt(item.CanonicalEvent,13)));
-            if(state.Events.Length==0) events.Children.Add(Txt("No retained events available.",14,Muted));
-            live.Content=Stack(Card(Stack(Txt("Observed leadership",16,Ink,true),
-                Txt(string.Join("\n",vm.Transitions.Take(6)),14,Muted))),Card(events));
+            PaintTimeline(state);
             if(detail.Content==null && vm.Observed.Count>0)
             {
                 var snapshots=vm.Observed.ToArray();

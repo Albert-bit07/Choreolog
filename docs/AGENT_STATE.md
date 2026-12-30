@@ -9,6 +9,15 @@ VERIFIED #106 run 52182090413 with GCC 15.2 Release, component samples and both 
 2. Check the downstream patch after #107 lands.
 3. Exercise the selection path with keyboard and assistive technology.
 
+## Timeline inspection · desktop/timeline on #112
+
+TESTED a real post-failover dancer movement in the headless Avalonia fixture. The row shows the action and coordinates, exposes the exact retained event, stays open on an unchanged refresh and closes on request. Unknown schemas and duplicate fields fall back to the original record. Summaries are presentation only. Playback remains sampled.
+
+**Next three actions**
+1. Inspect native compact layout on Linux.
+2. Verify integration with Studio resizing.
+3. Preserve the distinction between retained records and sampled playback in the walkthrough.
+
 ## Interactive recovery and verification · desktop/recovery-run on #105
 
 VERIFIED #99 main 0936404 push 52142952311. Linux and Windows passed 309 each and API audit passed 307. #103 Windows rerun 161237275898 passed 310 unchanged after the earlier legacy status timeout. The cause is unresolved. #106 strict optimized build found an Event copy diagnostic in codec.cpp. Moving the decoded value passed a local strict Clang compilation. GCC verification remains open.

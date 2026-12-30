@@ -4,7 +4,7 @@ Overview shows independent node observations. Lag is the observed leader commit 
 
 Studio follows the one choreography in this cluster. Create a stage, add dancers by ID, click to set millimetre coordinates and define a formation with comma-separated IDs. Connecting lines group members from left to right. Motion interpolates between confirmed positions for 240 ms. C++ validates commands. After an ambiguous result use Retry same operation. The pending request survives navigation but is held in memory only.
 
-Timeline displays up to 32 recent retained entries and observed leadership transitions. Reopen it to refresh the playback buffer of up to 60 sampled stage changes. Polling can miss intermediate states.
+Timeline displays up to 32 recent retained entries and observed leadership transitions. Select Details to inspect or copy the original record. Each summary is a display aid. Unknown schemas retain the raw record. Reopen the view to refresh the playback buffer of up to 60 sampled stage changes. Polling can miss intermediate states.
 
 Performance samples commit deltas including no-ops. Percentiles use nearest rank over up to 512 successful client submissions including retries. Small samples and the archived CLI baseline cannot establish a performance improvement.
 

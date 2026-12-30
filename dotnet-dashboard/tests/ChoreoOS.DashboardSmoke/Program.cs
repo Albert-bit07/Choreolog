@@ -148,6 +148,21 @@ try
     Check(final.Stage!.Formations.Length==1 && final.Events.Any(e=>e.Index==index),"missing stage or timeline");
     Console.WriteLine($"PASS dashboard failover {old.NodeId} -> {final.Leader!.NodeId}, index {index}, {final.Leader.StateHash}");
     Console.WriteLine($"Observed rejoin after {clock.ElapsedMilliseconds} ms");
+    window.Navigate(2);
+    var raw=final.Events.Single(e=>e.Index==index).CanonicalEvent;
+    var summary=Timeline.Describe(raw);
+    Check(summary.Title.Contains("Moved Aria") && summary.Title.Contains("10000, 7500 mm"),summary.Title);
+    Check(Timeline.Describe("schema=9;type=NOOP;tick=0;term=3").Title=="Recorded event","unknown schema");
+    Check(Timeline.Describe(raw+";type=NOOP").Title=="Recorded event","duplicate fields");
+    var details=window.GetVisualDescendants().OfType<Button>().Single(b=>
+        AutomationProperties.GetName(b)==$"Show event {index} details");
+    details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    window.Paint();
+    var original=window.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t=>t.Text==raw);
+    Check(original.IsVisible,"timeline lost the opened record on refresh");
+    details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    Check(!original.IsVisible,"timeline failed to hide the original record");
+    Console.WriteLine("PASS timeline summary, verbatim event and refresh");
     if(args.Length>2)
     {
         // Always isolate the task queue from any existing development workers.
