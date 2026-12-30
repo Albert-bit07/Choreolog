@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -291,9 +292,13 @@ TEST(ClusterTest, ThreeTcpNodesCommitAndCatchUp) {
   follower_b_thread.join();
 }
 
-TEST(ClusterTest, LeaderFailoverElectsAndConverges) {
-  const auto root = fresh("choreoos-tcp-failover");
-  const std::uint16_t ports[3] = {19141, 19142, 19143};
+using choreoos::runtime::ConsensusEngine;
+
+void exercise_failover(ConsensusEngine engine) {
+  const bool legacy = engine == ConsensusEngine::Legacy;
+  const auto root = fresh(legacy ? "choreoos-tcp-failover" : "choreoos-transition-failover");
+  const auto ports = legacy ? std::array<std::uint16_t, 3>{19141, 19142, 19143}
+                            : std::array<std::uint16_t, 3>{19641, 19642, 19643};
   const char* ids[3] = {"node-1", "node-2", "node-3"};
   auto opened = [&](int index) {
     std::vector<choreoos::runtime::PeerEndpoint> peers;
@@ -302,8 +307,10 @@ TEST(ClusterTest, LeaderFailoverElectsAndConverges) {
         peers.push_back({ids[i], "127.0.0.1", ports[i]});
       }
     }
-    return NodeServer::open(node_config(ids[index], "node-1", root / ids[index], ports[index],
-                                        peers, true, static_cast<std::uint64_t>(11 + index)));
+    auto config = node_config(ids[index], "node-1", root / ids[index], ports[index], peers, true,
+                              static_cast<std::uint64_t>(11 + index));
+    config.consensus_engine = engine;
+    return NodeServer::open(config);
   };
   auto node_a = opened(0);
   auto node_b = opened(1);
@@ -421,6 +428,8 @@ TEST(ClusterTest, LeaderFailoverElectsAndConverges) {
     auto right = status_of(ports[first]);
     auto other = status_of(ports[3 - first - second]);
     converged = left && right && other && left.value().commit_index >= 2 &&
+                left.value().commit_index == right.value().commit_index &&
+                left.value().commit_index == other.value().commit_index &&
                 left.value().state_hash == right.value().state_hash &&
                 left.value().state_hash == other.value().state_hash;
     if (converged) {
@@ -456,6 +465,12 @@ TEST(ClusterTest, LeaderFailoverElectsAndConverges) {
     thread_c.join();
   }
   revived_thread.join();
+}
+
+TEST(ClusterTest, LeaderFailoverElectsAndConverges) { exercise_failover(ConsensusEngine::Legacy); }
+
+TEST(TransitionElectionTest, LeaderFailoverElectsAndConverges) {
+  exercise_failover(ConsensusEngine::Transition);
 }
 
 TEST(ClusterTest, ManagementReadsCommittedEventsAndRejectsProductionFaults) {
@@ -525,11 +540,13 @@ TEST(ClusterTest, ManagementReadsCommittedEventsAndRejectsProductionFaults) {
   runner.join();
 }
 
-TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
+void exercise_partitions(ConsensusEngine engine) {
+  const bool legacy = engine == ConsensusEngine::Legacy;
   for (int isolated = 0; isolated < 3; ++isolated) {
     SCOPED_TRACE(isolated);
-    const auto root = fresh(("choreoos-tcp-partition-" + std::to_string(isolated)).c_str());
-    const std::uint16_t base = static_cast<std::uint16_t>(19200 + 10 * isolated);
+    const auto prefix = legacy ? "choreoos-tcp-partition-" : "choreoos-transition-partition-";
+    const auto root = fresh((prefix + std::to_string(isolated)).c_str());
+    const std::uint16_t base = static_cast<std::uint16_t>((legacy ? 19200 : 19700) + 10 * isolated);
     const std::uint16_t ports[3] = {base, static_cast<std::uint16_t>(base + 1),
                                     static_cast<std::uint16_t>(base + 2)};
     const char* ids[3] = {"node-1", "node-2", "node-3"};
@@ -544,6 +561,7 @@ TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
       }
       auto config = node_config(ids[i], "node-1", root / ids[i], ports[i], peers, true,
                                 static_cast<std::uint64_t>(13 + i));
+      config.consensus_engine = engine;
       config.test_mode = true;
       auto node = NodeServer::open(config);
       ASSERT_TRUE(node);
@@ -595,23 +613,35 @@ TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
                    CreateChoreographyPayload{ChoreographyId::parse("opening").value(),
                                              StageBounds::from_mm(20000, 12000).value(),
                                              OverlapPolicy::Forbidden, 5000}};
+    std::uint64_t create_index = 0;
     if (initial_leader >= 0) {
       auto created =
           choreoos::protocol::transact("127.0.0.1", ports[initial_leader], command_frame(create),
                                        std::chrono::milliseconds(2500));
       EXPECT_TRUE(created);
+      if (created) {
+        auto response = choreoos::protocol::decode_client_response(created.value().payload);
+        EXPECT_TRUE(response && response.value().ok);
+        if (response && response.value().ok) create_index = response.value().index;
+      }
     }
+    EXPECT_GT(create_index, 0u);
+    bool initial_agreement = false;
     for (int attempt = 0; attempt < 100; ++attempt) {
       auto first = status_of(ports[0]);
       auto second = status_of(ports[1]);
       auto third = status_of(ports[2]);
-      if (first && second && third && first.value().commit_index >= 1 &&
+      if (first && second && third && first.value().commit_index >= create_index &&
+          first.value().commit_index == second.value().commit_index &&
+          first.value().commit_index == third.value().commit_index &&
           second.value().state_hash == first.value().state_hash &&
           third.value().state_hash == first.value().state_hash) {
+        initial_agreement = true;
         break;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    EXPECT_TRUE(initial_agreement);
     const auto before = status_of(ports[isolated]);
     EXPECT_TRUE(before);
 
@@ -623,6 +653,7 @@ TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
     }
     const int next_leader = find_leader(true);
     EXPECT_GE(next_leader, 0);
+    std::uint64_t add_index = 0;
     if (next_leader >= 0) {
       Command add{
           CommandId::parse("partition-add").value(),
@@ -637,8 +668,10 @@ TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
       if (added) {
         auto decoded = choreoos::protocol::decode_client_response(added.value().payload);
         EXPECT_TRUE(decoded && decoded.value().ok);
+        if (decoded && decoded.value().ok) add_index = decoded.value().index;
       }
     }
+    EXPECT_GT(add_index, create_index);
     const auto minority = status_of(ports[isolated]);
     EXPECT_TRUE(minority);
     if (before && minority) {
@@ -654,6 +687,7 @@ TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
       auto second = status_of(ports[1]);
       auto third = status_of(ports[2]);
       converged = first && second && third && first.value().commit_index >= 2 &&
+                  first.value().commit_index >= add_index &&
                   first.value().commit_index == second.value().commit_index &&
                   first.value().commit_index == third.value().commit_index &&
                   first.value().state_hash == second.value().state_hash &&
@@ -670,6 +704,14 @@ TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
       thread.join();
     }
   }
+}
+
+TEST(ClusterTest, AllTwoVersusOneTcpPartitionsRecover) {
+  exercise_partitions(ConsensusEngine::Legacy);
+}
+
+TEST(TransitionElectionTest, AllTwoVersusOneTcpPartitionsRecover) {
+  exercise_partitions(ConsensusEngine::Transition);
 }
 
 }  // namespace

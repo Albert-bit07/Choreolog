@@ -126,6 +126,15 @@ TESTED on Apple Clang 21. All 303 Release and 303 ASan+UBSan tests passed, inclu
 2. Test retry expiry across staged batches, snapshot transfer and restart.
 3. Exercise lost writes and unsynced directory replacement during recovery.
 
+## Shared TCP parity · tests/tcp-parity on #100
+
+VERIFIED #100 main 8f3f0dd in push 52181992171. TESTED both engines with the same leader replacement and three partition cuts over loopback. Require successful command replies and convergence through the returned indexes. Local Release and ASan+UBSan passed 311/311 each. All four cases also passed three consecutive Release runs. This exercises three server threads in one process. Legacy remains the default.
+
+**Next three actions**
+1. Verify cross-platform CI and integration with the heartbeat change.
+2. Extend authenticated peer parity.
+3. Compare the remaining legacy-only cases in [the migration checklist](transition-runtime.md#default-migration-checklist).
+
 ## Verified main through #94
 
 **VERIFIED** [fa66f1efc7a0f7635a23f30310a37c987c33074b](https://github.com/Albert-bit07/Choreolog/commit/fa66f1efc7a0f7635a23f30310a37c987c33074b). Each merge had the preceding main and the approved head as parents. Each resulting tree matched its reviewed tree. The remaining patches stayed byte-for-byte identical after retargeting. All five jobs passed on each PR head and on each main push. Every push reported 302 passing tests on Linux, 302 on Windows and 300 under sanitizers. The preceding #91 push also passed all five checks.
