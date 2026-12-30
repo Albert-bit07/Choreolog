@@ -9,6 +9,15 @@ MERGED #97 at ededb52 from approved 501ca92. Parents, resulting tree and downstr
 2. Verify push and downstream CI before requesting further merges.
 3. Instrument gateway submit latency and request correlation.
 
+## Partition failure investigation · tests/partition-observations on #108
+
+INVESTIGATING #104 push 52191283606. Sanitizer job 161391353345 failed the initial create transaction before isolation in case 2, then the add failed. No cause established. Unchanged rerun 161394177168 passed 308 tests. The exact main case passed 25 consecutive local sanitizer runs. On the shared #108 fixture, each engine passed 25 consecutive local runs with these diagnostics. Failure messages include target, transport or response error and subsequent local observations. A later status sample cannot establish the order of earlier events.
+
+**Next three actions**
+1. Verify repeated sanitizer runs on Linux.
+2. Retain the first failure and investigate any recurrence.
+3. Recheck integrated results after #108 and the gateway readiness fix.
+
 ## Paired replica schedules · runtime/paired-schedules on #98
 
 VERIFIED #96 main cb47b39 in push 52005684162. #97 draft 501ca92 passed 52005572120. #98 storage/power-images bd83391 pending run 52140229156. TESTED both compiled replica implementations over 1,200 seeds each with six failure patterns, file-backed recovery and controlled frame delivery. [Per-seed results](../results/paired/README.md) matched final hashes across two runs. Both isolated local Release and ASan+UBSan passed 309/309. An earlier concurrent run collided in the shared catch-up fixture directory. Separate TMPDIR roots eliminated the collision with unchanged checks.

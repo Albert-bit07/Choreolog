@@ -603,6 +603,23 @@ void exercise_partitions(ConsensusEngine engine) {
       }
       return -1;
     };
+    // Capture observations only on failure. Never resend a failed operation.
+    auto report_cluster = [&] {
+      std::string report;
+      for (const auto port : ports) {
+        auto status = status_of(port);
+        report += "\nport=" + std::to_string(port);
+        if (!status) {
+          report += " " + status.error().to_string();
+          continue;
+        }
+        const auto& node = status.value();
+        report += " role=" + node.role + " term=" + std::to_string(node.term) +
+                  " leader=" + node.leader_id + " last=" + std::to_string(node.last_log_index) +
+                  " commit=" + std::to_string(node.commit_index) + " hash=" + node.state_hash;
+      }
+      return report;
+    };
     const int initial_leader = find_leader(false);
     EXPECT_GE(initial_leader, 0);
     Command create{CommandId::parse("partition-create").value(),
@@ -618,10 +635,14 @@ void exercise_partitions(ConsensusEngine engine) {
       auto created =
           choreoos::protocol::transact("127.0.0.1", ports[initial_leader], command_frame(create),
                                        std::chrono::milliseconds(2500));
-      EXPECT_TRUE(created);
+      EXPECT_TRUE(created) << "create target=" << initial_leader << " "
+                           << created.error().to_string() << report_cluster();
       if (created) {
         auto response = choreoos::protocol::decode_client_response(created.value().payload);
-        EXPECT_TRUE(response && response.value().ok);
+        EXPECT_TRUE(response && response.value().ok)
+            << "create target=" << initial_leader << " "
+            << (response ? response.value().error_message : response.error().to_string())
+            << report_cluster();
         if (response && response.value().ok) create_index = response.value().index;
       }
     }
@@ -664,10 +685,14 @@ void exercise_partitions(ConsensusEngine engine) {
           DancerPayload{DancerId::parse("alice").value(), Position::from_mm(1000, 1000).value()}};
       auto added = choreoos::protocol::transact("127.0.0.1", ports[next_leader], command_frame(add),
                                                 std::chrono::milliseconds(2500));
-      EXPECT_TRUE(added);
+      EXPECT_TRUE(added) << "add target=" << next_leader << " " << added.error().to_string()
+                         << report_cluster();
       if (added) {
         auto decoded = choreoos::protocol::decode_client_response(added.value().payload);
-        EXPECT_TRUE(decoded && decoded.value().ok);
+        EXPECT_TRUE(decoded && decoded.value().ok)
+            << "add target=" << next_leader << " "
+            << (decoded ? decoded.value().error_message : decoded.error().to_string())
+            << report_cluster();
         if (decoded && decoded.value().ok) add_index = decoded.value().index;
       }
     }
