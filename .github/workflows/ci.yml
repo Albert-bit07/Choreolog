@@ -168,15 +168,15 @@ jobs:
           bash scripts/tests/soak.sh build/ci/cpp-runtime reports/faults "$rounds"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             # Compare against the PR base even for shallow merge checkouts.
-            if git diff --quiet HEAD^1 HEAD -- scripts/cluster_tcp.py scripts/tests/soak.sh .github/workflows/ci.yml; then exit 0; fi
+            if git diff --quiet HEAD^1 HEAD -- scripts/cluster_tcp.py scripts/tests/soak.sh scripts/tests/component_profile.sh cpp-runtime/benchmarks .github/workflows/ci.yml; then exit 0; fi
           fi
           test "$(uname -m)" = x86_64
-          sudo apt-get update
-          sudo apt-get install -y g++-14
-          cmake -S . -B build/perf -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_BUILD_TYPE=Release \
+          cmake -S . -B build/perf -G Ninja -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$CHOREOOS_VCPKG/scripts/buildsystems/vcpkg.cmake" \
-            -DCHOREOOS_BUILD_TESTS=OFF -DCHOREOOS_BUILD_BENCHMARKS=OFF
-          cmake --build build/perf --parallel 2 --target choreoos-node choreoos-cli
+            -DCHOREOOS_BUILD_TESTS=ON -DCHOREOOS_BUILD_BENCHMARKS=ON -DCHOREOOS_WARNINGS_AS_ERRORS=ON
+          cmake --build build/perf --parallel 2 -- -k 0
+          ctest --test-dir build/perf --output-on-failure --timeout 240
+          bash scripts/tests/component_profile.sh build/perf/cpp-runtime/benchmarks reports/components
           {
             git rev-parse HEAD
             echo "PR head ${{ github.event.pull_request.head.sha }}"
@@ -184,7 +184,7 @@ jobs:
             lscpu
             free -h
             findmnt -T /tmp -o FSTYPE
-            g++-14 --version
+            g++-15 --version
             cmake --version
             echo "Three loopback processes, fixed legacy leader, Sync WAL and metadata, CLI included"
           } | tee reports/host.txt
@@ -193,6 +193,18 @@ jobs:
             python3 scripts/cluster_tcp.py build/perf/cpp-runtime --runs 3 --gap --count "$gap" > "reports/gap-$gap.jsonl"
           done
           python3 -c 'import json,glob; [print(f,{k:v for k,v in json.loads(r).items() if k!="latency_ms"}) for f in glob.glob("reports/*.jsonl") for r in open(f)]'
+
+          # Keep traced runs separate from all latency comparisons.
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y strace
+          fi
+          for engine in legacy transition; do
+            strace -f -c -w -o "reports/components/$engine-syscalls.txt" \
+              python3 scripts/demo/elections.py build/perf/cpp-runtime "$engine" --seed 18 \
+              > "reports/components/$engine-traced.jsonl"
+            cat "reports/components/$engine-syscalls.txt"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Linux' && hashFiles('reports/**') != ''

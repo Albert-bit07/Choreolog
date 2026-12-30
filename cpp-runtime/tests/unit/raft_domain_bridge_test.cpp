@@ -144,11 +144,16 @@ TEST(RaftDomainBridgeTest, RejectsDecreasingTermsIncludingUncommittedSuffix) {
   const auto path = fresh("choreoos-raft-domain-term-order");
   auto store = state::FileEngine::open(path);
   ASSERT_TRUE(store);
-  ASSERT_TRUE(store.value().submit(create_show()));
-  ASSERT_TRUE(store.value().submit(add_dancer()));
+  auto created = store.value().submit(create_show());
+  ASSERT_TRUE(created);
+  auto added = store.value().submit(add_dancer());
+  ASSERT_TRUE(added);
 
-  auto first = store.value().log_events()[0];
-  auto second = store.value().log_events()[1];
+  // Mutate the caller-owned results, leaving the original WAL untouched.
+  auto& first = created.value().event;
+  auto& second = added.value().event;
+  ASSERT_EQ(state::canonical_event(first), state::canonical_event(store.value().log_events()[0]));
+  ASSERT_EQ(state::canonical_event(second), state::canonical_event(store.value().log_events()[1]));
   first.term = state::Term::parse(2).value();
   second.term = state::Term::parse(1).value();
   auto first_entry = encode_domain_event(first);

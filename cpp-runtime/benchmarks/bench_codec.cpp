@@ -42,6 +42,10 @@ std::vector<Event> build_events(std::uint64_t adds) {
 void BM_AppendEntriesCodec(benchmark::State& state) {
   const auto adds = static_cast<std::uint64_t>(state.range(0));
   const std::vector<Event> events = build_events(adds);
+  if (events.size() != adds + 1) {
+    state.SkipWithError("incomplete replication workload");
+    return;
+  }
   AppendEntries message;
   message.term = 7;
   message.leader_id = "node-1";
@@ -49,18 +53,29 @@ void BM_AppendEntriesCodec(benchmark::State& state) {
   message.prev_log_term = 0;
   message.entries = events;
   message.leader_commit = events.size();
-  const auto bytes = static_cast<std::int64_t>(events.size());
+  const auto sample = choreoos::protocol::encode(message);
+  if (!sample) {
+    state.SkipWithError("cannot size replication payload");
+    return;
+  }
+  const auto bytes = static_cast<std::int64_t>(sample.value().size());
   for (auto _ : state) {
     auto encoded = choreoos::protocol::encode(message);
     benchmark::DoNotOptimize(encoded);
-    if (encoded) {
-      auto decoded = choreoos::protocol::decode_append_entries(encoded.value());
-      benchmark::DoNotOptimize(decoded);
+    if (!encoded) {
+      state.SkipWithError("encoding failed");
+      break;
+    }
+    auto decoded = choreoos::protocol::decode_append_entries(encoded.value());
+    benchmark::DoNotOptimize(decoded);
+    if (!decoded) {
+      state.SkipWithError("decoding failed");
+      break;
     }
     benchmark::ClobberMemory();
   }
-  state.SetItemsProcessed(bytes * state.iterations());
-  state.SetBytesProcessed(static_cast<std::int64_t>(sizeof(Event)) * bytes * state.iterations());
+  state.SetItemsProcessed(static_cast<std::int64_t>(events.size()) * state.iterations());
+  state.SetBytesProcessed(bytes * state.iterations());
 }
 BENCHMARK(BM_AppendEntriesCodec)->Arg(10)->Arg(100)->Arg(1000);
 
@@ -70,9 +85,15 @@ void BM_ClientCommandCodec(benchmark::State& state) {
   for (auto _ : state) {
     auto encoded = choreoos::protocol::encode(message);
     benchmark::DoNotOptimize(encoded);
-    if (encoded) {
-      auto decoded = choreoos::protocol::decode_client_command(encoded.value());
-      benchmark::DoNotOptimize(decoded);
+    if (!encoded) {
+      state.SkipWithError("encoding failed");
+      break;
+    }
+    auto decoded = choreoos::protocol::decode_client_command(encoded.value());
+    benchmark::DoNotOptimize(decoded);
+    if (!decoded) {
+      state.SkipWithError("decoding failed");
+      break;
     }
     benchmark::ClobberMemory();
   }

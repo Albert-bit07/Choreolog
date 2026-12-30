@@ -31,3 +31,17 @@ Compare the parent and this change using choreoos-bench-codec with --benchmark_f
 ## Cost controls
 
 The existing BM_WalAppendFlush harness on the changed build took 0.383 ms median wall and 0.354 ms CPU per synchronous FileEngine submit (five repetitions, 0.05s minimum). This includes state work. A separate 100-pair run issued a fresh CLI status request immediately before every add after ten warmup pairs. Median wall times were 3.415 ms for status and 3.844 ms for the write. The common process launch and loopback path is substantial. Do not subtract independent runs to infer server latency. NodeServer serializes handlers on its Asio strand. The synchronous client cannot establish strand contention or isolate kernel networking and fsync waits. These results do not justify changing the acknowledgment boundary or claiming a cluster speedup.
+
+## Repeating the component measurements
+
+Run the component profile after building Release with benchmarks enabled. The directory argument contains the benchmark executables.
+
+```sh
+bash scripts/tests/component_profile.sh build/perf/cpp-runtime/benchmarks reports/components
+```
+
+Each case produces five JSON repetitions with CPU and elapsed time. Command submission includes proposed-state validation, history maintenance and event application. Apply starts from an empty state and uses prebuilt events. WAL uses elapsed time for synchronous FileEngine submission including domain work. Codec counts the actual encoded payload once per encode/decode round trip, excluding the frame header. Older codec byte rates based on the in-memory size of Event cannot be compared to these.
+
+Linux profiling also runs each election backend under strace -f -c -w for a separate seed-18 election, partition, heal and duplicate-retry exercise. The reports include startup, Python, CLI processes, node threads and shutdown. Summed syscall wall time includes overlapping waits on different threads. Examine sync and file calls, socket activity, futex waits and event polling separately. The traced samples are excluded from performance claims. Syscall counts cannot measure heap allocations or isolate strand contention. The earlier allocation experiment remains specific to one encoder and standard library.
+
+[Local component samples](components.csv) used Apple M5, macOS 26.7.3 arm64, Apple Clang 21 Release on APFS. Other local tests overlapped part of this diagnostic run. Median wall time for 10,000 adds plus creation was 5.413 s for submit and 1.711 s for apply alone. Application runs on prebuilt events. Proposal validation also copies the domain before applying to another candidate, making large-state copying worth isolating. For 100 adds plus creation, median codec round trip CPU time was 140 µs. Median sync submit wall time was 275 µs. These cases have different work per iteration.

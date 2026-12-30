@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include "choreoos/state/store.hpp"
 
@@ -326,7 +327,7 @@ Result<AppendEntries> decode_append_entries(std::string_view bytes) {
       if (!event) {
         return event.error();
       }
-      message.entries.push_back(event.value());
+      message.entries.push_back(std::move(event.value()));
     } else if (auto skipped = reader.skip_or_read(wire, false); !skipped) {
       return skipped.error();
     }

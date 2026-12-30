@@ -93,6 +93,17 @@ High-risk snapshot-state v4, [retention contract](receipt-retention.md). Outcome
 2. Exercise loss of unsynced bytes and directory replacements.
 3. Validate paired fault schedules with independent prefix and receipt checks.
 
+## Release profiling · ci/release15 from #99 main
+
+VERIFIED #98 at 5a00229 push 52141991776 and #99 at 0936404 push 52142952311. Both main runs passed five jobs. The latter passed Linux and Windows 309, sanitizer/API audit 307. #103 Windows attempt 161233140021 timed out on the initial legacy status read. No assertions changed. Repeated 20 local elections with seeds 18–27, both engines, all converged. Windows retry pending. #104 passed both the model and CI workflows. #105 passed 52142751548.
+
+TESTED local Release and ASan+UBSan 309/309 and [component samples](../results/tcp/components.csv). Linux full optimized GCC 15 and traced syscall runs remain CI gates.
+
+**Next three actions**
+1. Review the Windows rerun and retain the original failure.
+2. Check optimized Release diagnostics and syscall reports.
+3. Review validation costs on large workloads.
+
 ## Optimized WAL copy · fix/gcc15-wal
 
 High-risk ownership change. #95 ef30c4e merged as 22391e8, matching the reviewed tree. Push run 52004223640 pending at branch creation. GCC 15 diagnosed an inlined variant copy in wal.cpp during Release run 51991418222. Construct the active payload directly for append and lookup, and move a successfully decoded record on load. Disk bytes and sync-before-publication order are unchanged.
