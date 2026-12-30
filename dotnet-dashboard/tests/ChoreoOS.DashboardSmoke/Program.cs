@@ -194,6 +194,15 @@ try
     }
     }
     Pump(Exercise());
+    Environment.SetEnvironmentVariable("CHOREO_TEST_MODE","1");
+    Environment.SetEnvironmentVariable("CHOREO_BIN",binary);
+    window.Navigate(4);
+    var lab=window.RunLab();
+    window.Navigate(0);
+    Pump(lab);
+    window.Navigate(4);
+    Check(window.Title?.EndsWith("Passed")==true,"isolated recovery lab failed");
+    Console.WriteLine("PASS recovery lab completed across navigation");
     if(args.Length>1)
     {
         Directory.CreateDirectory(args[1]);

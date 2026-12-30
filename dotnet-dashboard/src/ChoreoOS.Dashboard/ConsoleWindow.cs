@@ -35,6 +35,11 @@ public sealed class ConsoleWindow : Window
     readonly List<string> lab = [];
     int page;
     bool busy, labBusy;
+    readonly ScrollViewer viewport=new();
+    readonly HashSet<string> labEvents=[];
+    readonly HashSet<int> recoveredIds=[];
+    string election="—", resumed="—", finalIndex="—";
+    string? labResult,verificationId;
     readonly TextBlock coords=Txt("Position in millimetres",12,Muted);
     void UpdateFields()
     {
@@ -80,6 +85,8 @@ public sealed class ConsoleWindow : Window
         if (e.KeyModifiers!=modifier) return;
         var route=Array.IndexOf(new[]{Key.D1,Key.D2,Key.D3,Key.D4,Key.D5,Key.D6},e.Key);
         if(route>=0) Navigate(route);
+        else if(page==4 && e.Key==Key.R && LabEnabled && !labBusy) _=RunLab();
+        else if(page==5 && e.Key==Key.R && !loadingWorkflows) _=Flows("verify");
         else if(page==1 && e.Key==Key.Enter && send.IsEnabled) _=Submit();
         else if(page==1 && e.Key==Key.D && dancer.IsVisible)
         {
@@ -114,7 +121,8 @@ public sealed class ConsoleWindow : Window
         main.Spacing=18;
         main.Margin=new Thickness(22,28,30,28);
         var railFrame=new Border {Background=Brush.Parse("#101C26"),Child=rail,Padding=new Thickness(18,30)};
-        Content=Row("212,*",railFrame,new ScrollViewer {Content=main});
+        viewport.Content=main;
+        Content=Row("212,*",railFrame,viewport);
         plot.Selected=(a,b)=>{x.Text=a.ToString();y.Text=b.ToString();};
         action.SelectionChanged+=(_,_)=>UpdateFields();
         send.Background=Mint;send.Foreground=Base;
@@ -130,6 +138,7 @@ public sealed class ConsoleWindow : Window
             (members,"Formation member IDs"),(workflowId,"Temporal workflow ID"),
             (health,"Gateway connections"),(feedback,"Command result")})
             AutomationProperties.SetName(control,name);
+        workflowId.TextChanged+=ResetWorkflowTitle;
         AddHandler(KeyDownEvent,HandleShortcut,Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Navigate(0);
         Opened+=async (_,_)=>{ if(autoPoll) await Run(); };
@@ -156,6 +165,7 @@ public sealed class ConsoleWindow : Window
 
     public void Navigate(int index)
     {
+        viewport.Offset=default;
         page=index;
         for(int i=0;i<menu.Children.Count;i++)
         {
@@ -188,9 +198,9 @@ public sealed class ConsoleWindow : Window
         {
             var launch=ButtonFor("Run failover and partition test");
             launch.IsEnabled=LabEnabled && !labBusy;
-            launch.Click+=async (_,_)=>await RunLab(launch);
+            launch.Click+=async (_,_)=>await RunLab();
             detail.Content=Card(Stack(Txt(LabEnabled?"Temporary cluster ready":"Lab disabled",18,Ink,true),
-                Txt("Requires CHOREO_TEST_MODE=1 and CHOREO_BIN. Run from the repository root. The demo starts three temporary nodes and disrupts their peer links.",14,Muted),launch));
+                Txt(LabEnabled?"Run the isolated exercise with "+Shortcut+"+R. The demo starts three temporary nodes and disrupts their peer links.":"Set CHOREO_TEST_MODE=1 and CHOREO_BIN, then launch from the repository root.",14,Muted),launch));
         }
         if(index==5) SetupFlows();
         Paint();
@@ -258,6 +268,8 @@ public sealed class ConsoleWindow : Window
                 var snapshots=vm.Observed.ToArray();
                 var replay=new StagePlot {Height=310};
                 var cursor=new Slider {Minimum=0, Maximum=Math.Max(1,snapshots.Length-1), TickFrequency=1, IsSnapToTickEnabled=true};
+                AutomationProperties.SetName(cursor,"Observed stage sample");
+                cursor.IsEnabled=snapshots.Length>1;
                 replay.Show(snapshots[0]);
                 cursor.ValueChanged+=(_,_)=>replay.Show(snapshots[Math.Min((int)cursor.Value,snapshots.Length-1)]);
                 detail.Content=Card(Stack(Txt($"Session playback   /   {snapshots.Length} observed states at open",14,Mint),cursor,replay));
@@ -288,9 +300,28 @@ public sealed class ConsoleWindow : Window
                     Txt(m==null?"Unavailable":$"Sent  {m.TransportFramesSent}     Received  {m.TransportFramesReceived}     Dropped  {m.TransportDropped}     Snapshot chunks  {m.SnapshotChunksSent}"),
                     Txt(r==null?"No recovery sample":$"Snapshot {r.SnapshotIndex}   /   {r.RecoveryReport}",13,Muted))),Baseline());
         }
-        if(page==4) live.Content=Card(Stack(Txt(labBusy?"Exercise running":"Exercise history",16,Mint,true),
-            Txt(lab.Count==0?"No exercise in this session.":string.Join("\n",lab.TakeLast(20)),14,Muted)));
+        if(page==4)
+        {
+            var status=labBusy?"Running":labResult??"Ready";
+            Title=$"ChoreoLog   /   Recovery lab   /   {status}";
+            Control Step(string key,string name)
+            {
+                bool done=labEvents.Contains(key);
+                return Stack(new Border{Height=4,CornerRadius=new CornerRadius(2),Background=done?Mint:Rule},
+                    Txt((done?"✓  ":"")+name,13,done?Mint:Muted,true));
+            }
+            live.Content=Stack(Card(Stack(Txt("ISOLATED REPLICAS    /    "+status.ToUpperInvariant(),12,
+                labResult=="Failed"?Violet:Mint,true),
+                Row("*,*,*,*",Step("killed","Leader lost"),Step("reelected","Election"),
+                    Step("healed","Link restored"),Step("converged","Agreement")))),
+                Row("*,*,*",Stat("Election",election),Stat("Write resumed",resumed),Stat("Final commit",finalIndex,Violet)),
+                Card(Stack(Txt($"Original receipts recovered    {recoveredIds.Count} / 4",16,Ink,true),
+                    Txt(lab.Count==0?"Start an exercise to see live replica events.":
+                        string.Join("\n",lab.TakeLast(6).Reverse()),13,Muted))));
+        }
     }
+
+    static string Shortcut=>OperatingSystem.IsMacOS()?"⌘":"Ctrl";
 
     static Control Baseline()
     {
@@ -323,12 +354,16 @@ public sealed class ConsoleWindow : Window
     static bool LabEnabled=>Environment.GetEnvironmentVariable("CHOREO_TEST_MODE")=="1" &&
         File.Exists("scripts/demo/elections.py") && Directory.Exists(Environment.GetEnvironmentVariable("CHOREO_BIN"));
 
-    async Task RunLab(Button button)
+    public async Task RunLab()
     {
         if(!LabEnabled || labBusy) return;
         labBusy=true;
-        button.IsEnabled=false;
         lab.Clear();
+        labEvents.Clear();
+        recoveredIds.Clear();
+        election=resumed=finalIndex="—";
+        labResult=null;
+        if(page==4) Navigate(4);
         try
         {
             var info=new ProcessStartInfo(OperatingSystem.IsWindows()?"python":"python3"){
@@ -340,6 +375,12 @@ public sealed class ConsoleWindow : Window
             {
                 using var record=JsonDocument.Parse(line);
                 var item=record.RootElement;
+                var kind=item.GetProperty("event").GetString()!;
+                labEvents.Add(kind);
+                if(kind=="reelected") election=$"{item.GetProperty("observed_ms").GetDouble():0} ms";
+                if(kind=="resumed") resumed=$"{item.GetProperty("since_kill_ms").GetDouble():0} ms";
+                if(kind=="converged") finalIndex=item.GetProperty("commit").ToString();
+                if(kind=="duplicate") recoveredIds.Add(item.GetProperty("operation").GetInt32());
                 var fields=item.EnumerateObject().Where(f=>f.Name is "term" or "id" or "index" or "hash" or "node" or "observed_ms");
                 lab.Add($"{item.GetProperty("elapsed_ms").GetDouble()/1000:0.000} s     {item.GetProperty("event")}     "+
                     string.Join("     ",fields.Select(f=>$"{f.Name} {f.Value}")));
@@ -347,10 +388,14 @@ public sealed class ConsoleWindow : Window
             }
             await process.WaitForExitAsync();
             var error=await errors;
-            lab.Add(process.ExitCode==0?"Checks passed":error);
+            if(process.ExitCode!=0) throw new InvalidOperationException("Exercise failed. "+error);
+            if(!labEvents.IsSupersetOf(["killed","reelected","resumed","rejoined","isolated","healed","converged"])
+                || !recoveredIds.SetEquals([0,1,2,3]))
+                throw new InvalidOperationException("Incomplete exercise output");
+            labResult="Passed";
         }
-        catch(Exception ex){lab.Add(ex.Message);}
-        finally{labBusy=false;button.IsEnabled=true;if(page==4) Navigate(4);}
+        catch(Exception ex){labResult="Failed";lab.Add(ex.Message);}
+        finally{labBusy=false;if(page==4) Navigate(4);}
     }
 
     void SetupFlows()
@@ -366,8 +411,14 @@ public sealed class ConsoleWindow : Window
         cancel.Click+=async (_,_)=>await Flows("cancel");
         verify.Click+=async (_,_)=>await Flows("verify");
         detail.Content=Card(Stack(Txt("TEMPORAL   /   CHOREOLOG-V1",12,Mint,true),
+            Txt("Use "+Shortcut+"+R to verify recovery through a new workflow.",13,Muted),
             Row("*,Auto,Auto",workflowId,refresh,verify),Row("Auto,Auto",release,cancel),workflowText));
+
         if(autoPoll) _=Flows("refresh");
+    }
+    void ResetWorkflowTitle(object? sender, TextChangedEventArgs args)
+    {
+        if(page==5 && workflowId.Text!=verificationId) Title="ChoreoLog   /   Workflows";
     }
     public string WorkflowReport=>workflowText.Text??"";
     public Task RefreshWorkflows(string id)
@@ -396,7 +447,9 @@ public sealed class ConsoleWindow : Window
             {
                 var index=vm.Current?.Leader?.CommitIndex??throw new InvalidOperationException("No observed leader");
                 id="verify-"+Guid.NewGuid().ToString("N");
+                verificationId=id;
                 workflowId.Text=id;
+                if(page==5) Title="ChoreoLog   /   Workflows   /   Checking quorum";
                 await temporal.StartWorkflowAsync((RecoveryWorkflow w)=>w.RunAsync(index),
                     new(id,Workflows.Run.Queue)).WaitAsync(deadline.Token);
             }
@@ -425,13 +478,24 @@ public sealed class ConsoleWindow : Window
                 var status=await handle.DescribeAsync().WaitAsync(deadline.Token);
                 if(status.TaskQueue!=Workflows.Run.Queue) throw new InvalidOperationException("Not a ChoreoLog run");
                 var snapshot=await handle.QueryAsync<Workflows.Progress>("progress",Array.Empty<object>()).WaitAsync(deadline.Token);
+                if(page==5 && id==verificationId && workflowId.Text==id &&
+                    status.WorkflowType==nameof(RecoveryWorkflow) && status.Status.ToString()=="Completed" &&
+                    snapshot.Phase=="Completed" && snapshot.Completed is [{OperationId:"quorum"} confirmed])
+                    Title=$"ChoreoLog   /   Workflows   /   Verified #{confirmed.Index}";
                 lines.Insert(0,$"{id}   /   {status.Status}   /   {snapshot.Phase}   {snapshot.Completed.Length}/{snapshot.Total}\n"+
                     $"{snapshot.Pending}   {snapshot.Due:u}\n"+string.Join("\n",snapshot.Completed.Select(r=>
                         $"{r.OperationId}     #{r.Index}     attempt {r.Attempt}     {r.Hash}"))+"\n");
             }
+            if(page==5 && id.Length==0 && string.IsNullOrWhiteSpace(workflowId.Text))
+                Title="ChoreoLog   /   Workflows   /   Ready";
             workflowText.Text=lines.Count>0?string.Join("\n\n",lines):"No workflow executions returned.";
         }
-        catch(Exception e){workflowText.Text=$"Temporal · {e.Message}";temporal=null;}
+        catch(Exception e)
+        {
+            workflowText.Text=$"Temporal · {e.Message}";
+            if(page==5) Title="ChoreoLog   /   Workflows   /   Check connection or run ID";
+            temporal=null;
+        }
         finally{loadingWorkflows=false; refreshed=DateTime.UtcNow;}
     }
 }

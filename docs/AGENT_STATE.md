@@ -1,5 +1,16 @@
 # Agent progress ledger
 
+## Interactive recovery and verification · desktop/recovery-run on #105
+
+VERIFIED #99 main 0936404 push 52142952311. Linux and Windows passed 309 each and API audit passed 307. #103 Windows rerun 161237275898 passed 310 unchanged after the earlier legacy status timeout. The cause is unresolved. #106 strict optimized build found an Event copy diagnostic in codec.cpp. Moving the decoded value passed a local strict Clang compilation. GCC verification remains open.
+
+TESTED .NET Release, local headless Studio, worker restart, duplicate #11 and the isolated recovery exercise during view changes. The revised native Linux workflow interaction is pending CI. The recovery lab uses its own temporary replicas.
+
+**Next three actions**
+1. Verify native lab and Temporal completion against the Studio index.
+2. Check the full GCC Release build and collect the profile.
+3. Verify the outstanding approved merges and update release evidence.
+
 ## Expiry across Temporal and Studio · temporal/expired-retry on #102
 
 VERIFIED #100 native input in 52141013479 and #102 gateway histogram in 52141483052. Independent #101 passed both 52141421091 and deployment 52141420449. The original workflow result survived container restart, retry returned index 2 and all three replicas agreed at index 3.
