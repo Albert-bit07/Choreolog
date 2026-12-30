@@ -1,3 +1,7 @@
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using Avalonia.Interactivity;
+using Avalonia.Automation;
 using Avalonia;
 using Avalonia.Input;
 using ChoreoOS.Workflows;
@@ -191,6 +195,46 @@ try
         window.Navigate(5);
         await window.RefreshWorkflows(op.OperationId);
         Check(window.WorkflowReport.Contains(receipt.Hash),window.WorkflowReport);
+        Button Action(string label) => window.GetVisualDescendants().OfType<Button>()
+            .Single(b=>b.Content as string==label);
+        var release=Action("Release performance");
+        var cancel=Action("Cancel selected");
+        Check(!release.IsEnabled && !cancel.IsEnabled,"closed execution exposed actions");
+
+        // Reuse the ID. The inspected execution must not silently follow the new run.
+        var next=await temporal.StartWorkflowAsync((PerformanceWorkflow w)=>w.RunAsync(plan),
+            new(op.OperationId,Run.Queue)).WaitAsync(ct);
+        while((await next.QueryAsync(w=>w.Snapshot()).WaitAsync(ct)).Phase!="Waiting for release")
+            await Task.Delay(50,ct);
+        Button? row=null;
+        while(row==null)
+        {
+            await window.RefreshWorkflows(op.OperationId);
+            Check(window.WorkflowReport.Contains(receipt.Hash) && !release.IsEnabled && !cancel.IsEnabled,
+                "refresh followed a different run");
+            row=window.GetVisualDescendants().OfType<Button>().SingleOrDefault(b=>
+                AutomationProperties.GetName(b)?.EndsWith(" run "+next.ResultRunId!)==true);
+            if(row==null) await Task.Delay(100,ct);
+        }
+        row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        while(!release.IsEnabled) await Task.Delay(50,ct);
+        Check(cancel.IsEnabled && window.WorkflowReport.Contains(next.ResultRunId!),"wrong run selected");
+        release.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var released=await next.GetResultAsync().WaitAsync(ct);
+        Check(released.Completed.Single() is {Duplicate:true} duplicate && duplicate.Index==receipt.Index,
+            "workflow release applied the edit twice");
+        while(!Action("Refresh").IsEnabled) await Task.Delay(50,ct);
+        await window.RefreshWorkflows(op.OperationId);
+        Check(!release.IsEnabled && !cancel.IsEnabled && window.WorkflowReport.Contains(receipt.Hash),
+            "closed performance still actionable");
+        var editor=window.GetVisualDescendants().OfType<TextBox>()
+            .Single(b=>AutomationProperties.GetName(b)=="Temporal workflow ID");
+        editor.Text="uninspected";
+        Check(!cancel.IsEnabled && !release.IsEnabled && !window.WorkflowReport.Contains(receipt.Hash),
+            "editing retained the previous run");
+        await window.RefreshWorkflows(op.OperationId);
+        Check(window.WorkflowReport.Contains(next.ResultRunId!),"latest execution not found");
+        Console.WriteLine("PASS same-ID run selection, release and original receipt");
     }
     }
     Pump(Exercise());

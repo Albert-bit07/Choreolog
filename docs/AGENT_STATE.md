@@ -1,5 +1,14 @@
 # Agent progress ledger
 
+## Execution selection · desktop/workflow-selection on #107
+
+VERIFIED #106 run 52182090413 with GCC 15.2 Release, component samples and both syscall reports. #107 native X11 passed 52180905575. TESTED the new selection path in .NET Release with headless Avalonia, local Temporal, a restarted worker and three transition nodes. Two runs sharing a workflow ID also shared a short prefix. Selectors now use full execution IDs. Refresh stayed on the closed rehearsal. Selecting and releasing the waiting performance returned duplicate #11. Editing the ID cleared the inspected receipt. No native pointer claim for the new rows.
+
+**Next three actions**
+1. Verify the native Linux regression suite.
+2. Check the downstream patch after #107 lands.
+3. Exercise the selection path with keyboard and assistive technology.
+
 ## Interactive recovery and verification · desktop/recovery-run on #105
 
 VERIFIED #99 main 0936404 push 52142952311. Linux and Windows passed 309 each and API audit passed 307. #103 Windows rerun 161237275898 passed 310 unchanged after the earlier legacy status timeout. The cause is unresolved. #106 strict optimized build found an Event copy diagnostic in codec.cpp. Moving the decoded value passed a local strict Clang compilation. GCC verification remains open.

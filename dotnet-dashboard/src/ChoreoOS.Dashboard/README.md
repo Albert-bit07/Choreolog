@@ -10,7 +10,7 @@ Performance samples commit deltas including no-ops. Percentiles use nearest rank
 
 Recovery lab needs CHOREO_TEST_MODE=1 and CHOREO_BIN pointing to a directory with choreoos-node and choreoos-cli. Start the desktop from a trusted repository root with Python 3 on PATH. The script kills and isolates only its own temporary processes. It runs to cleanup even when you leave the view.
 
-Workflows lists recent runs on choreolog-v1. Enter an ID to inspect progress, release a waiting performance or cancel a run. Verify recovery starts a quorum check at the observed commit floor. Only use this view with an isolated trusted Temporal service. The queue check prevents accidental cross-queue actions and does not authenticate users.
+Workflows lists recent runs on choreolog-v1. Select a row to inspect that execution. Entering an ID and refreshing resolves its current run. Refreshes stay on the inspected run even when another execution reuses the workflow ID. To switch, select another row or clear and re-enter the ID. The short suffix helps distinguish rows. The full run ID binds progress, release and cancellation. Release requires a performance waiting for its signal. Cancel requires a running execution. Verify recovery starts a quorum check at the observed commit floor. Only use this view with an isolated trusted Temporal service. The queue check prevents accidental cross-queue actions and does not authenticate users.
 
 Use Ctrl+1 through Ctrl+6 to switch views. In Studio, Ctrl+D selects the dancer or formation ID and Ctrl+Enter submits the current command. On macOS use Command in place of Ctrl. Coordinates can be entered without pointing at the stage.
 
