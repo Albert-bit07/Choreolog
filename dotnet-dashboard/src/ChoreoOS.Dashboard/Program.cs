@@ -42,8 +42,22 @@ public sealed class StagePlot : Control
     readonly Avalonia.Threading.DispatcherTimer motion=new(){Interval=TimeSpan.FromMilliseconds(16)};
     readonly System.Diagnostics.Stopwatch elapsed=new();
     Dictionary<string,Dancer> origin=[];
-    Rect bounds;
-    Point? point;
+    (int X,int Y)? target;
+    public void SetTarget((int X,int Y)? value)
+    {
+        if (target==value) return;
+        target=value;
+        InvalidateVisual();
+    }
+
+    Rect StageBounds(Stage s)
+    {
+        var w=Bounds.Width;
+        var h=Bounds.Height;
+        if(w<120 || h<90 || s.Width<=0 || s.Depth<=0) return default;
+        var scale=Math.Min((w-90)/s.Width,(h-64)/s.Depth);
+        return new Rect((w-s.Width*scale)/2,(h-s.Depth*scale)/2,s.Width*scale,s.Depth*scale);
+    }
     public StagePlot()
     {
         motion.Tick+=(_,_)=>{
@@ -53,17 +67,16 @@ public sealed class StagePlot : Control
         ClipToBounds = true;
         PointerPressed += (_, e) =>
         {
-            var p = e.GetPosition(this);
-            if (Data is not { Width: > 0 } s || !bounds.Contains(p)) return;
-            point = p;
-            Selected?.Invoke((int)Math.Round((p.X-bounds.Left)*s.Width/bounds.Width),
-                             (int)Math.Round((p.Y-bounds.Top)*s.Depth/bounds.Height));
-            InvalidateVisual();
+            if (Selected==null || Data is not { } s) return;
+            var bounds=StageBounds(s);
+            var p=e.GetPosition(this);
+            if (bounds.Width<=0 || !bounds.Contains(p)) return;
+            Selected((int)Math.Round((p.X-bounds.Left)*s.Width/bounds.Width),
+                     (int)Math.Round((p.Y-bounds.Top)*s.Depth/bounds.Height));
         };
     }
     public void Show(Stage? stage)
     {
-        if(Data?.Show!=stage?.Show) point=null;
         if(Data!=null && stage!=null && Data.Show==stage.Show &&
             !Data.Dancers.SequenceEqual(stage.Dancers))
         {
@@ -96,9 +109,9 @@ public sealed class StagePlot : Control
                   new Point(24,h/2-8),muted,15);
             return;
         }
-        double scale = Math.Min((w-90)/s.Width,(h-64)/s.Depth);
-        bounds = new Rect((w-s.Width*scale)/2,(h-s.Depth*scale)/2,s.Width*scale,s.Depth*scale);
-        Point At(double x,double y) => new(bounds.Left+x*scale,bounds.Top+y*scale);
+        var bounds=StageBounds(s);
+        Point At(double x,double y) => new(bounds.Left+x*bounds.Width/s.Width,
+                                            bounds.Top+y*bounds.Height/s.Depth);
         var grid = new Pen(Brush.Parse("#223846"));
         for (double x=0; x<s.Width; x+=Math.Max(1000,s.Width/18))
             dc.DrawLine(grid, At(x,0),At(x,s.Depth));
@@ -136,6 +149,8 @@ public sealed class StagePlot : Control
             dc.DrawEllipse(mint,null,pos,6,6);
             Label(d.Id,new Point(Math.Min(w-55,pos.X-12),pos.Y-31),Brushes.White,13);
         }
-        if (point is { } mark && Selected != null) dc.DrawEllipse(null,new Pen(Brushes.White,1.5),mark,9,9);
+        if (target is { } mark && Selected!=null &&
+            mark.X>=0 && mark.X<=s.Width && mark.Y>=0 && mark.Y<=s.Depth)
+            dc.DrawEllipse(null,new Pen(Brushes.White,1.5),At(mark.X,mark.Y),9,9);
     }
 }
