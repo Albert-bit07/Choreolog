@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'formal/raft/**'
+      - 'docs/product-status.md'
       - '.github/workflows/raft-model.yml'
       - 'scripts/export_tlc_trace.py'
       - 'scripts/tlc_witness_prefix.py'
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - 'formal/raft/**'
+      - 'docs/product-status.md'
       - '.github/workflows/raft-model.yml'
       - 'scripts/export_tlc_trace.py'
       - 'scripts/tlc_witness_prefix.py'
