@@ -17,6 +17,7 @@
 #include "choreoos/protocol/client.hpp"
 #include "choreoos/protocol/codec.hpp"
 #include "choreoos/protocol/command_codec.hpp"
+#include "loopback_ports.hpp"
 
 namespace choreoos::network {
 namespace {
@@ -91,17 +92,6 @@ void save_identity(const std::filesystem::path& root, const std::string& name, I
                                            nullptr, nullptr) == 1);
   std::filesystem::permissions(
       path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-}
-
-std::array<std::uint16_t, 6> ports() {
-  boost::asio::io_context io;
-  std::vector<tcp::acceptor> held;
-  std::array<std::uint16_t, 6> result{};
-  for (auto& port : result) {
-    held.emplace_back(io, tcp::endpoint{boost::asio::ip::make_address("127.0.0.1"), 0});
-    port = held.back().local_endpoint().port();
-  }
-  return result;
 }
 
 class RunningNode {
@@ -282,7 +272,7 @@ class PeerTlsTest : public testing::Test {
             testing::UnitTest::GetInstance()->current_test_info()->name());
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
-    endpoints = ports();
+    endpoints = loopback_ports<6>();
     ca = issue("test-root");
     other_ca = issue("other-root");
     save_certificate(root / "ca.pem", ca->certificate.get());

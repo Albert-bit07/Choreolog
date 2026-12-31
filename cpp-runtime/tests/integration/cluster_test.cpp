@@ -13,6 +13,7 @@
 #include "choreoos/protocol/command_codec.hpp"
 #include "choreoos/runtime/config.hpp"
 #include "choreoos/state/store.hpp"
+#include "loopback_ports.hpp"
 
 namespace choreoos::network {
 namespace {
@@ -297,17 +298,17 @@ using choreoos::runtime::ConsensusEngine;
 void exercise_failover(ConsensusEngine engine) {
   const bool legacy = engine == ConsensusEngine::Legacy;
   const auto root = fresh(legacy ? "choreoos-tcp-failover" : "choreoos-transition-failover");
-  const auto ports = legacy ? std::array<std::uint16_t, 3>{19141, 19142, 19143}
-                            : std::array<std::uint16_t, 3>{19641, 19642, 19643};
+  const auto ports = loopback_ports<3>();
+  const auto port_for = [&](int index) { return ports.at(static_cast<std::size_t>(index)); };
   const char* ids[3] = {"node-1", "node-2", "node-3"};
   auto opened = [&](int index) {
     std::vector<choreoos::runtime::PeerEndpoint> peers;
     for (int i = 0; i < 3; ++i) {
       if (i != index) {
-        peers.push_back({ids[i], "127.0.0.1", ports[i]});
+        peers.push_back({ids[i], "127.0.0.1", port_for(i)});
       }
     }
-    auto config = node_config(ids[index], "node-1", root / ids[index], ports[index], peers, true,
+    auto config = node_config(ids[index], "node-1", root / ids[index], port_for(index), peers, true,
                               static_cast<std::uint64_t>(11 + index));
     config.consensus_engine = engine;
     return NodeServer::open(config);
@@ -325,7 +326,7 @@ void exercise_failover(ConsensusEngine engine) {
   auto find_leader = [&](int attempts) -> int {
     for (int attempt = 0; attempt < attempts; ++attempt) {
       for (int i = 0; i < 3; ++i) {
-        auto status = status_of(ports[i]);
+        auto status = status_of(port_for(i));
         if (status && status.value().role == "leader") {
           return i;
         }
@@ -350,7 +351,7 @@ void exercise_failover(ConsensusEngine engine) {
                                            OverlapPolicy::Forbidden, 5000}};
   bool committed = false;
   for (int attempt = 0; attempt < 40 && !committed; ++attempt) {
-    auto reply = choreoos::protocol::transact("127.0.0.1", ports[first], command_frame(create),
+    auto reply = choreoos::protocol::transact("127.0.0.1", port_for(first), command_frame(create),
                                               std::chrono::milliseconds(1500));
     if (reply) {
       auto decoded = choreoos::protocol::decode_client_response(reply.value().payload);
@@ -383,7 +384,7 @@ void exercise_failover(ConsensusEngine engine) {
       if (i == first) {
         continue;
       }
-      auto status = status_of(ports[i]);
+      auto status = status_of(port_for(i));
       if (status && status.value().role == "leader") {
         second = i;
       }
@@ -405,7 +406,7 @@ void exercise_failover(ConsensusEngine engine) {
       DancerPayload{DancerId::parse("alice").value(), Position::from_mm(1000, 1000).value()}};
   bool added = false;
   for (int attempt = 0; attempt < 40 && !added; ++attempt) {
-    auto reply = choreoos::protocol::transact("127.0.0.1", ports[second], command_frame(add),
+    auto reply = choreoos::protocol::transact("127.0.0.1", port_for(second), command_frame(add),
                                               std::chrono::milliseconds(1500));
     if (reply) {
       auto decoded = choreoos::protocol::decode_client_response(reply.value().payload);
@@ -424,9 +425,9 @@ void exercise_failover(ConsensusEngine engine) {
   bool converged = false;
   std::string hash;
   for (int attempt = 0; attempt < 80 && !converged; ++attempt) {
-    auto left = status_of(ports[second]);
-    auto right = status_of(ports[first]);
-    auto other = status_of(ports[3 - first - second]);
+    auto left = status_of(port_for(second));
+    auto right = status_of(port_for(first));
+    auto other = status_of(port_for(3 - first - second));
     converged = left && right && other && left.value().commit_index >= 2 &&
                 left.value().commit_index == right.value().commit_index &&
                 left.value().commit_index == other.value().commit_index &&
@@ -540,15 +541,54 @@ TEST(ClusterTest, ManagementReadsCommittedEventsAndRejectsProductionFaults) {
   runner.join();
 }
 
+// Fixture readiness only. Status samples do not fence a subsequent election.
+// Before the cut use all replicas, afterwards just the connected pair. A
+// transient leader can lose an uncommitted proposal to the next term's no-op.
+bool ready_for_partition_write(const protocol::StatusResponse& leader,
+                               const protocol::StatusResponse& peer) {
+  return leader.role == "leader" && leader.leader_id == leader.node_id && leader.commit_index > 0 &&
+         leader.last_log_index == leader.commit_index && peer.role == "follower" &&
+         peer.leader_id == leader.node_id && peer.term == leader.term &&
+         peer.commit_index == leader.commit_index && peer.last_log_index == peer.commit_index &&
+         peer.state_hash == leader.state_hash;
+}
+
+TEST(ClusterTest, PartitionSetupRejectsTransientLeadershipAndUncommittedTails) {
+  protocol::StatusResponse leader{"node-2", "node-2", "leader", 2, 1, 1, "hash", {}};
+  protocol::StatusResponse peer{"node-1", "node-2", "follower", 2, 1, 1, "hash", {}};
+  EXPECT_TRUE(ready_for_partition_write(leader, peer));
+  auto next = peer;
+  next.role = "leader";
+  next.leader_id = next.node_id;
+  next.term = 3;
+  EXPECT_FALSE(ready_for_partition_write(leader, next));
+  auto stale = peer;
+  stale.term = 1;
+  EXPECT_FALSE(ready_for_partition_write(leader, stale));
+  stale = peer;
+  stale.leader_id.clear();
+  EXPECT_FALSE(ready_for_partition_write(leader, stale));
+  stale = peer;
+  stale.state_hash = "different";
+  EXPECT_FALSE(ready_for_partition_write(leader, stale));
+  leader.last_log_index = 2;
+  EXPECT_FALSE(ready_for_partition_write(leader, peer));
+  leader.commit_index = 2;
+  EXPECT_FALSE(ready_for_partition_write(leader, peer));
+  peer.last_log_index = 2;
+  EXPECT_FALSE(ready_for_partition_write(leader, peer));
+  peer.commit_index = 2;
+  EXPECT_TRUE(ready_for_partition_write(leader, peer));
+}
+
 void exercise_partitions(ConsensusEngine engine) {
   const bool legacy = engine == ConsensusEngine::Legacy;
   for (int isolated = 0; isolated < 3; ++isolated) {
     SCOPED_TRACE(isolated);
     const auto prefix = legacy ? "choreoos-tcp-partition-" : "choreoos-transition-partition-";
     const auto root = fresh((prefix + std::to_string(isolated)).c_str());
-    const std::uint16_t base = static_cast<std::uint16_t>((legacy ? 19200 : 19700) + 10 * isolated);
-    const std::uint16_t ports[3] = {base, static_cast<std::uint16_t>(base + 1),
-                                    static_cast<std::uint16_t>(base + 2)};
+    const auto ports = loopback_ports<3>();
+    const auto port_for = [&](int index) { return ports.at(static_cast<std::size_t>(index)); };
     const char* ids[3] = {"node-1", "node-2", "node-3"};
     std::vector<std::unique_ptr<NodeServer>> nodes;
     nodes.reserve(3);
@@ -556,15 +596,15 @@ void exercise_partitions(ConsensusEngine engine) {
       std::vector<choreoos::runtime::PeerEndpoint> peers;
       for (int j = 0; j < 3; ++j) {
         if (i != j) {
-          peers.push_back({ids[j], "127.0.0.1", ports[j]});
+          peers.push_back({ids[j], "127.0.0.1", port_for(j)});
         }
       }
-      auto config = node_config(ids[i], "node-1", root / ids[i], ports[i], peers, true,
+      auto config = node_config(ids[i], "node-1", root / ids[i], port_for(i), peers, true,
                                 static_cast<std::uint64_t>(13 + i));
       config.consensus_engine = engine;
       config.test_mode = true;
       auto node = NodeServer::open(config);
-      ASSERT_TRUE(node);
+      ASSERT_TRUE(node) << node.error().to_string();
       nodes.push_back(std::move(node.value()));
     }
     std::vector<std::thread> threads;
@@ -580,7 +620,7 @@ void exercise_partitions(ConsensusEngine engine) {
       choreoos::protocol::Frame request;
       request.type = choreoos::protocol::MessageType::ManagementQuery;
       request.payload = choreoos::protocol::encode(query).value();
-      auto reply = choreoos::protocol::transact("127.0.0.1", ports[target], request,
+      auto reply = choreoos::protocol::transact("127.0.0.1", port_for(target), request,
                                                 std::chrono::milliseconds(1000));
       if (!reply || reply.value().type != choreoos::protocol::MessageType::ManagementReply) {
         return false;
@@ -594,10 +634,21 @@ void exercise_partitions(ConsensusEngine engine) {
           if (majority_only && i == isolated) {
             continue;
           }
-          auto status = status_of(ports[i]);
-          if (status && status.value().role == "leader") {
-            return i;
+          auto status = status_of(port_for(i));
+          if (!status || status.value().node_id != ids[i] || status.value().role != "leader") {
+            continue;
           }
+          bool agreed = true;
+          for (int j = 0; j < 3; ++j) {
+            if (i == j || (majority_only && j == isolated)) continue;
+            auto peer = status_of(port_for(j));
+            if (!peer || peer.value().node_id != ids[j] ||
+                !ready_for_partition_write(status.value(), peer.value())) {
+              agreed = false;
+              break;
+            }
+          }
+          if (agreed) return i;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
       }
@@ -621,7 +672,7 @@ void exercise_partitions(ConsensusEngine engine) {
       return report;
     };
     const int initial_leader = find_leader(false);
-    EXPECT_GE(initial_leader, 0);
+    EXPECT_GE(initial_leader, 0) << report_cluster();
     Command create{CommandId::parse("partition-create").value(),
                    ChoreographyId::parse("opening").value(),
                    CommandType::CreateChoreography,
@@ -633,7 +684,7 @@ void exercise_partitions(ConsensusEngine engine) {
     std::uint64_t create_index = 0;
     if (initial_leader >= 0) {
       auto created =
-          choreoos::protocol::transact("127.0.0.1", ports[initial_leader], command_frame(create),
+          choreoos::protocol::transact("127.0.0.1", port_for(initial_leader), command_frame(create),
                                        std::chrono::milliseconds(2500));
       EXPECT_TRUE(created) << "create target=" << initial_leader << " "
                            << created.error().to_string() << report_cluster();
@@ -663,7 +714,7 @@ void exercise_partitions(ConsensusEngine engine) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     EXPECT_TRUE(initial_agreement);
-    const auto before = status_of(ports[isolated]);
+    const auto before = status_of(port_for(isolated));
     EXPECT_TRUE(before);
 
     for (int i = 0; i < 3; ++i) {
@@ -673,7 +724,7 @@ void exercise_partitions(ConsensusEngine engine) {
       }
     }
     const int next_leader = find_leader(true);
-    EXPECT_GE(next_leader, 0);
+    EXPECT_GE(next_leader, 0) << report_cluster();
     std::uint64_t add_index = 0;
     if (next_leader >= 0) {
       Command add{
@@ -683,8 +734,8 @@ void exercise_partitions(ConsensusEngine engine) {
           kCurrentSchemaVersion,
           MusicalTick::from_count(1).value(),
           DancerPayload{DancerId::parse("alice").value(), Position::from_mm(1000, 1000).value()}};
-      auto added = choreoos::protocol::transact("127.0.0.1", ports[next_leader], command_frame(add),
-                                                std::chrono::milliseconds(2500));
+      auto added = choreoos::protocol::transact(
+          "127.0.0.1", port_for(next_leader), command_frame(add), std::chrono::milliseconds(2500));
       EXPECT_TRUE(added) << "add target=" << next_leader << " " << added.error().to_string()
                          << report_cluster();
       if (added) {
@@ -697,7 +748,7 @@ void exercise_partitions(ConsensusEngine engine) {
       }
     }
     EXPECT_GT(add_index, create_index);
-    const auto minority = status_of(ports[isolated]);
+    const auto minority = status_of(port_for(isolated));
     EXPECT_TRUE(minority);
     if (before && minority) {
       EXPECT_EQ(minority.value().commit_index, before.value().commit_index);

@@ -10,6 +10,7 @@
 #include "choreoos/protocol/client.hpp"
 #include "choreoos/protocol/codec.hpp"
 #include "choreoos/protocol/command_codec.hpp"
+#include "loopback_ports.hpp"
 
 namespace choreoos::network {
 namespace {
@@ -39,16 +40,7 @@ class TransitionClusterTest : public testing::Test {
            (std::string("choreoos-transition-tcp-") +
             testing::UnitTest::GetInstance()->current_test_info()->name());
     std::filesystem::remove_all(root);
-    std::array<std::uint16_t, 3> ports{};
-    {
-      boost::asio::io_context io;
-      std::vector<boost::asio::ip::tcp::acceptor> held;
-      for (auto& port : ports) {
-        held.emplace_back(
-            io, boost::asio::ip::tcp::endpoint{boost::asio::ip::make_address("127.0.0.1"), 0});
-        port = held.back().local_endpoint().port();
-      }
-    }
+    const auto ports = loopback_ports<3>();
     for (std::size_t i = 0; i < configs.size(); ++i) {
       auto& config = configs[i];
       config.id = "node-" + std::to_string(i + 1);

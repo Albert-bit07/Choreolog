@@ -85,6 +85,19 @@ MERGED #97 at ededb52 from approved 501ca92. Parents, resulting tree and downstr
 2. Verify push and downstream CI before requesting further merges.
 3. Instrument gateway submit latency and request correlation.
 
+## Agree on leadership before partition writes · tests/partition-leadership on #112
+
+OBSERVED in [job 163303479202](https://github.com/Albert-bit07/Choreolog/actions/runs/52761602348/job/163303479202) on #115. The initial transition create targeted node-2 and returned EOF. Before the cut, all three status samples then identified node-1 in term 3, commit 2 and hash e6c65af492549966. The add returned “choreography has not been created”. There was no successful create receipt. This is consistent with a leadership change while setting up the test. It does not establish a specific wire order or explain the older legacy failure.
+
+The fixture previously accepted the first self-reported leader. Now require the connected replicas to agree on leader, term, committed tail and state hash before each single submission. A deterministic case rejects conflicting leaders and uncommitted tails. All write, isolation, receipt and convergence assertions remain. These observations only gate test setup. Elections can still occur afterwards.
+
+Local overlapping sanitizer and Release runs originally collided at node open on the shared fixed-port fixture. Running separately passed 316/316 on both builds. The revised TCP fixtures use the same ephemeral loopback port selection as the TLS tests. There is still a small race between releasing reservations and opening the listeners. Use separate temporary roots when running different builds concurrently.
+
+**Next three actions**
+1. Check the new predicate and both repeated TCP cases under Linux sanitizers.
+2. Verify all live downstream diffs before resuming merges.
+3. Retain EOF diagnostics and the original failure even if the unchanged rerun succeeds.
+
 ## Partition failure investigation · tests/partition-observations on #108
 
 INVESTIGATING #104 push 52191283606. Sanitizer job 161391353345 failed the initial create transaction before isolation in case 2, then the add failed. No cause established. Unchanged rerun 161394177168 passed 308 tests. The exact main case passed 25 consecutive local sanitizer runs. On the shared #108 fixture, each engine passed 25 consecutive local runs with these diagnostics. Failure messages include target, transport or response error and subsequent local observations. A later status sample cannot establish the order of earlier events.
