@@ -1,5 +1,28 @@
 # Agent progress ledger
 
+## V2 acceptance review · docs/v2-acceptance on #112
+
+VERIFIED main 05c946caac1faaba432d3ad8fbf5332db7f5996c through #112. Its tree ccfc24e582727e1d62ce953cfd30428341b8aa4a matched the local rehearsal. Each merge had the approved head, expected parents, matching tree and unchanged remaining patches. The table records main push results in integration order.
+
+|PR|Head|Main|Push|Scope|
+|---|---|---|---|---|
+|[#111](https://github.com/Albert-bit07/Choreolog/pull/111)|18693ab|32b6239|[52749785951](https://github.com/Albert-bit07/Choreolog/actions/runs/52749785951)|Follower gateway restart and direct-channel readiness|
+|[#106](https://github.com/Albert-bit07/Choreolog/pull/106)|33bf010|61d8d7a|[52750924735](https://github.com/Albert-bit07/Choreolog/actions/runs/52750924735)|Strict optimized build and component profiling infrastructure|
+|[#107](https://github.com/Albert-bit07/Choreolog/pull/107)|7e91586|a82ad31|[52752245986](https://github.com/Albert-bit07/Choreolog/actions/runs/52752245986)|Native recovery lab and connected workflow|
+|[#108](https://github.com/Albert-bit07/Choreolog/pull/108)|5555064|8eb0e81|[52753421398](https://github.com/Albert-bit07/Choreolog/actions/runs/52753421398)|Shared TCP leader replacement and all three partitions|
+|[#109](https://github.com/Albert-bit07/Choreolog/pull/109)|67570c1|fb2f7e2|[52754794375](https://github.com/Albert-bit07/Choreolog/actions/runs/52754794375)|Peer identity, misrouting and overlapping trust|
+|[#110](https://github.com/Albert-bit07/Choreolog/pull/110)|4ba38f2|c6feaa7|[52756353045](https://github.com/Albert-bit07/Choreolog/actions/runs/52756353045)|Workflow controls pinned to the inspected execution|
+|[#112](https://github.com/Albert-bit07/Choreolog/pull/112)|a204d61|05c946c|[52757610817](https://github.com/Albert-bit07/Choreolog/actions/runs/52757610817)|Partition diagnostics and repeated sanitizer coverage|
+
+Main push 52757610817 passed 315 tests each on Linux and Windows, plus 313 sanitizer tests. Two large catch-up cases run in the normal jobs. The management job verified native Linux navigation and recovery at index 3, a same-ID execution selection in the separate headless fixture, and a nonretryable expired activity at commit 260. Both local suites passed 315/315. The 1,200 paired schedule hashes matched the earlier run. The [acceptance matrix](product-status.md) separates these observations from open limits.
+
+INCIDENTS #104 passed unchanged rerun 161394177168 after an unresolved create transport failure. #105 passed unchanged rerun 163258143143 after a direct channel connection refusal. #111 reproduced the failure signature after a controlled gateway restart and preserved the original status assertions. #112 Linux sanitizer job 163258863559 ran five extra partition trials per engine. A passing repetition cannot identify the original cause. The earlier Windows timeout and the election benchmark tail regression also remain open.
+
+**Next three actions**
+1. Check the candidate PR CI, model and deployment jobs, including strict Release and volume preservation.
+2. Verify the post-merge SHA and all triggered workflows before requesting a release decision.
+3. Keep legacy as default and retain the split-fsync distinction. No release has been published.
+
 ## Execution selection · desktop/workflow-selection on #107
 
 VERIFIED #106 run 52182090413 with GCC 15.2 Release, component samples and both syscall reports. #107 native X11 passed 52180905575. TESTED the new selection path in .NET Release with headless Avalonia, local Temporal, a restarted worker and three transition nodes. Two runs sharing a workflow ID also shared a short prefix. Selectors now use full execution IDs. Refresh stayed on the closed rehearsal. Selecting and releasing the waiting performance returned duplicate #11. Editing the ID cleared the inspected receipt. No native pointer claim for the new rows.

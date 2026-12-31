@@ -31,4 +31,4 @@ The previously reported **45.5 ms to 17.1 ms** median commit latency corresponds
 
 ## Next engineering work
 
-Integrate bounded, partition-tested public quorum reads; strengthen snapshot-aware model-to-code correspondence; explicitly test more combined faults, resource exhaustion and crash windows; document receipt retention, recovery operations and certificate lifecycle. The project provides concrete, inspectable engineering evidence, **not** unrestricted production guarantees.
+The transition gateway now supports [quorum reads under partition](raft-read-barriers.md). Review [receipt retention](receipt-retention.md) before an upgrade. Remaining work includes snapshot correspondence, resource exhaustion, additional crash orderings and certificate lifecycle. The project provides concrete, inspectable engineering evidence, **not** unrestricted production guarantees.

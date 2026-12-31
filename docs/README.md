@@ -1,5 +1,7 @@
 # Documentation index
 
+- [V2 acceptance checklist](product-status.md)
+- [Six-view desktop walkthrough](v2-demo.md)
 - [Engineering overview](project-overview.md)
 - [Single-node process recovery walkthrough](demo.md)
 

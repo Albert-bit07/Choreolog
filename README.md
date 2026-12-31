@@ -13,9 +13,9 @@ Independently built by **Albert Mejooli**, a Computer Science and Business stude
 - **Protect consistency:** committed-prefix protection, retry receipts and deterministic state hashes; failure behavior is covered by focused tests, not by an unrestricted fault-tolerance claim.
 - **Explore internals:** selectable legacy and transition-core runtimes, bounded transport queues, optional certificate-bound peer mTLS, and a separate management gateway.
 
-**Start here:** [60–120 second guided demo and recording script](docs/demo.md) · [Product status](docs/product-status.md) · [Engineering overview](docs/project-overview.md) · [Protocol](docs/protocol.md) · [Build and test](docs/development.md)
+**Start here:** [60–120 second guided demo and recording script](docs/demo.md) · [Six-view demonstration](docs/v2-demo.md) · [Acceptance checklist](docs/product-status.md) · [Engineering overview](docs/project-overview.md) · [Protocol](docs/protocol.md) · [Build and test](docs/development.md)
 
-**Stack:** C++20, CMake, Boost.Asio, OpenSSL, GoogleTest, TCP; optional gRPC management service and generated C#/.NET client. The [Avalonia desktop](dotnet-dashboard/) and [Temporal worker](dotnet-dashboard/src/ChoreoOS.TemporalWorker/) run separately. See [startup and recovery](deploy/) and the [recording guide](dotnet-dashboard/tests/).
+The core uses C++20, CMake, Boost.Asio, OpenSSL, GoogleTest and TCP. The optional gRPC service has a generated C# client. The [Avalonia desktop](dotnet-dashboard/) and [Temporal worker](dotnet-dashboard/src/ChoreoOS.TemporalWorker/) run separately. See [startup and recovery](deploy/) and the [recording guide](dotnet-dashboard/tests/).
 
 ## Architecture
 
@@ -23,10 +23,12 @@ Independently built by **Albert Mejooli**, a Computer Science and Business stude
 flowchart LR
   UI[Avalonia] --> G[Local gRPC gateways]
   UI --> T[Temporal]
-  T --> W[.NET worker]
+  W[.NET worker] <-->|poll and complete| T
   T --> DB[(Workflow history)]
   W --> G
-  G --> L[Leader node]
+  G -->|framed TCP| L[Leader node]
+  G --> F1
+  G --> F2
   C[CLI / client] --> L
   L <-->|AppendEntries / acknowledgments| F1[Follower A]
   L <-->|AppendEntries / acknowledgments| F2[Follower B]
@@ -36,10 +38,9 @@ flowchart LR
   LW --> S1[Committed state / snapshots]
   W1 --> S2[Committed state / snapshots]
   W2 --> S3[Committed state / snapshots]
-  M[Optional loopback gRPC gateway] --> L
 ```
 
-*Conceptual three-node layout, not a promise of arbitrary placement or Byzantine security. Real peer mTLS is optional; plaintext is appropriate only for trusted loopback development. The gateway is a separate optional build. The transition backend is selected explicitly; the legacy backend remains the default.*
+The desktop and worker use a gateway per replica. A local status query can reach any replica. Writes target the leader. The desktop launcher selects transition explicitly. Legacy remains the configuration default. Use plaintext only on a trusted loopback host. Peer mTLS and gateway authentication are separate options.
 
 ### One write, step by step
 
@@ -103,11 +104,13 @@ For the narrated two-minute walkthrough and safe recording instructions, see [do
 
 The repository does include [benchmark harnesses](cpp-runtime/benchmarks/bench_cluster.cpp) and [a runner](scripts/run_benchmarks.sh). Notably, `BM_CommandToCommitLatency` advances a *simulated network* and records **logical ticks**, not TCP round-trip milliseconds. Its result cannot independently substantiate the 45.5/17.1 ms claim. To establish a comparable result, archive raw runs for both commits, specify 3-node topology, workload, disk sync settings, machine/OS, warmup and samples, and verify state hashes and commit receipts after each run. See [benchmark notes](docs/project-overview.md#performance-evidence).
 
+See the [paired TCP trials](results/tcp-elections/README.md) for an election-enabled comparison, including the observed p99 regression, and [gateway metrics](docs/gateway-observability.md) for server timing.
+
 ## Scope and boundaries
 
 - **Implemented:** deterministic event state machine, WAL/snapshot storage, static-membership replication and election modes, selectable integrated transition runtime, optional peer TLS, loopback management gateway (optional build), recovery and cluster integration tests.
 - **Tested in scoped scenarios:** majority commitment, committed-prefix protection, restart/catch-up and snapshot transfer, durable retry behavior, and authenticated peer scenarios. Tests are not exhaustive consensus proofs.
 - **Not claimed:** Byzantine security, dynamic membership, unrestricted availability, exactly-once external effects, or formal model-to-C++ refinement. The transition gateway supports [explicit quorum reads](docs/raft-read-barriers.md). Local reads remain the default.
-- **Open work** includes migration gates, bounded receipt retention with safe retry semantics, and snapshot-aware formal correspondence.
+- **Retry scope.** [Outcome retention](docs/receipt-retention.md) covers 256 applied log positions. Expired IDs cannot execute again, but retaining exact tombstones still consumes space. Backend migration and snapshot-aware model correspondence remain open.
 
 See [engineering overview](docs/project-overview.md), [source-level documentation index](docs/README.md), and [project plan](PLAN.md) for additional context.

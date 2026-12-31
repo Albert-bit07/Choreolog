@@ -168,7 +168,7 @@ jobs:
           bash scripts/tests/soak.sh build/ci/cpp-runtime reports/faults "$rounds"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             # Compare against the PR base even for shallow merge checkouts.
-            if git diff --quiet HEAD^1 HEAD -- scripts/cluster_tcp.py scripts/tests/soak.sh scripts/tests/component_profile.sh cpp-runtime/benchmarks .github/workflows/ci.yml; then exit 0; fi
+            if git diff --quiet HEAD^1 HEAD -- docs/product-status.md scripts/cluster_tcp.py scripts/tests/soak.sh scripts/tests/component_profile.sh cpp-runtime/benchmarks .github/workflows/ci.yml; then exit 0; fi
           fi
           test "$(uname -m)" = x86_64
           cmake -S . -B build/perf -G Ninja -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_BUILD_TYPE=Release \
