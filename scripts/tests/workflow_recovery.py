@@ -116,6 +116,25 @@ def run(binary, worker, root):
         launch("deploy", "ChoreographyDeploymentWorkflow", {"Commands": [create, add]})
         first, committed = wait(lambda: agree(initial["commit"]+1))
         print("create committed", committed, flush=True)
+        # Replica agreement can precede Temporal recording the activity result.
+        # Interrupt during the workflow timer, after the first receipt is durable.
+        def between_cues():
+            events = json.loads(workflow("show", "deploy"))["events"]
+            scheduled = [e["activityTaskScheduledEventAttributes"] for e in events
+                         if "activityTaskScheduledEventAttributes" in e]
+            timers = [e for e in events if "timerStartedEventAttributes" in e]
+            if not timers:
+                return None
+            completed = [e for e in events if "activityTaskCompletedEventAttributes" in e]
+            check(len(scheduled) == len(completed) == len(timers) == 1 and
+                  scheduled[0]["activityType"]["name"] == "CommitCue" and
+                  int(completed[0]["eventId"]) < int(timers[0]["eventId"]) and
+                  not any("timerFiredEventAttributes" in e for e in events),
+                  "missed the durable interval between init and add")
+            return scheduled[0]["activityId"]
+
+        init_id = wait(between_cues)
+        print("Temporal recorded init before interruption", init_id, flush=True)
         stop("worker")
         stop(first)
         second, elected = wait(lambda: agree(committed["commit"]+1))
@@ -128,15 +147,26 @@ def run(binary, worker, root):
         # Wait for the activity to time out and be retried while only one voter remains.
         def retried():
             state = json.loads(workflow("describe", "deploy"))
-            return any(int(item.get("attempt", 0)) >= 2
-                       for item in state.get("pendingActivities", []))
-        wait(retried, seconds=70)
+            for item in state.get("pendingActivities", []):
+                if (item["activityId"] != init_id and item["activityType"]["name"] == "CommitCue"
+                        and int(item.get("attempt", 0)) >= 2):
+                    return item["activityId"]
+
+        add_id = wait(retried, seconds=70)
+        print("Observed add retry without quorum", add_id, flush=True)
         check(cli(second, "status").returncode == 0, "survivor unreachable")
         check(json.loads(cli(second, "status").stdout)["commit"] == elected["commit"],
               "minority commit advanced")
         node(other)
         node(first)
         first_result = receipts("deploy")
+        history = json.loads(workflow("show", "deploy"))["events"]
+        cues = [e["activityTaskScheduledEventAttributes"] for e in history
+                if "activityTaskScheduledEventAttributes" in e]
+        check([cue["activityType"]["name"] for cue in cues] ==
+              ["CommitCue", "CommitCue", "CheckRecovery"] and
+              [cue["activityId"] for cue in cues[:2]] == [init_id, add_id],
+              "unexpected cue retry history")
         ids = [(r["OperationId"], r["Index"]) for r in first_result]
         check(len(ids) == 2 and ids[0] == ("init", committed["commit"]) and
               ids[1][0] == "add" and ids[1][1] > ids[0][1] and
