@@ -8,6 +8,7 @@ import uuid
 compose = ["docker", "compose", "-f", "temporal/docker-compose.yml", "-f", "deploy/stack.yml"]
 nodes = ["node1", "node2", "node3"]
 gateways = ["gateway1", "gateway2", "gateway3"]
+groups = [["postgres"], ["temporal"], ["loopback"], nodes, gateways, ["worker", "temporal-ui"]]
 
 
 def run(*args):
@@ -56,7 +57,6 @@ def agreement(floor):
 
 def restart():
     # Restart the same containers without rerunning one-shot schema setup.
-    groups = [["postgres"], ["temporal"], ["loopback"], nodes, gateways, ["worker", "temporal-ui"]]
     ids = {}
     for group in groups:
         for name in group:
@@ -96,7 +96,21 @@ def main():
     final = agreement(after["commit"])
     require(read["Index"] == final["commit"] == after["commit"]
             and read["Hash"] == final["hash"] == after["hash"], read)
-    print("PASS persisted workflow and replica receipt", first, retry, read)
+    print("PASS persisted workflow and replica receipt", first, retry, read, flush=True)
+    if os.environ.get("CHOREO_RESTORE_DRILL") == "1":
+        from offline_restore import restore
+        restore(compose, groups, run)
+        require(result(key) == first and result(key + "-retry") == retry,
+                "Restored workflow receipts changed")
+        restored = agreement(final["commit"])
+        duplicate = execute(key + "-restored", "ChoreographyDeploymentWorkflow", payload)
+        require(duplicate["Duplicate"] and duplicate["OperationId"] == key and
+                duplicate["Index"] == first["Index"], duplicate)
+        probe = execute(key + "-probe", "RecoveryWorkflow", restored["commit"])
+        settled = agreement(restored["commit"])
+        require(probe["Index"] == settled["commit"] == restored["commit"] and
+                probe["Hash"] == settled["hash"] == restored["hash"], probe)
+        print("PASS cold restore, original receipt and quorum read", duplicate, probe)
 
 
 if __name__ == "__main__":
