@@ -1,5 +1,27 @@
 # Agent progress ledger
 
+## V2 integration through #115
+
+VERIFIED main 342c2c77256d015ba5947324a412141a6e0aa00d and tree 43249dc5f6d9283d50c47500a09390962514af43. Each merge matched the approved head and parent pair, the expected tree and all remaining patches. All five CI jobs passed per push. Legacy remains the default. No release was published.
+
+|PR|Head|Main|Push|Scope|
+|---|---|---|---|---|
+|[#113](https://github.com/Albert-bit07/Choreolog/pull/113)|068f321|8c6fd85|[53020567822](https://github.com/Albert-bit07/Choreolog/actions/runs/53020567822)|Acceptance checklist and demonstration|
+|[#116](https://github.com/Albert-bit07/Choreolog/pull/116)|92b04cf|12dfdfc|[53028724827](https://github.com/Albert-bit07/Choreolog/actions/runs/53028724827)|Partition fixture readiness and loopback ports|
+|[#114](https://github.com/Albert-bit07/Choreolog/pull/114)|e819674|01d7380|[53029842897](https://github.com/Albert-bit07/Choreolog/actions/runs/53029842897)|Studio marker projection on resize|
+|[#115](https://github.com/Albert-bit07/Choreolog/pull/115)|0c310ca|342c2c7|[53031218424](https://github.com/Albert-bit07/Choreolog/actions/runs/53031218424)|Timeline summaries and original record|
+
+On #113, [bounded model checks](https://github.com/Albert-bit07/Choreolog/actions/runs/53020567841) and [Compose restart](https://github.com/Albert-bit07/Choreolog/actions/runs/53020567737) passed. The retry recovered index 2 and all three replicas agreed at commit 3. These workflows did not run on the last three pushes.
+
+On #115 main, Linux and Windows each passed 316 tests and the sanitizer job passed 314. Native Linux input committed Maya at (8108, 5197) mm at index 3. The resized marker passed its pixel checks and Temporal verified index 3. In the separate headless test, failover converged at index 10, Timeline preserved the original event across refresh, and a restarted worker returned duplicate receipt 11. Local normal and sanitizer suites passed 316 each on #116 with identical C++ sources through #115. All 1,200 paired seeds reproduced their pattern and state hash.
+
+INCIDENT The [initial #115 sanitizer job](https://github.com/Albert-bit07/Choreolog/actions/runs/52761602348/job/163303479202) failed during setup before partitioning. The [unchanged rerun](https://github.com/Albert-bit07/Choreolog/actions/runs/52761602348/job/163307259594) passed. #116 checks readiness before issuing one command. It cannot prevent a later election or establish the cause of the earlier #104 failure.
+
+**Next three actions**
+1. Run strict Release, the bounded model and volume preservation together on the updated checklist.
+2. Compare the native captures and process samples with the [candidate criteria](product-status.md).
+3. Verify all triggered push workflows after separate merge approval. Keep the split-fsync limitations visible.
+
 ## V2 acceptance review · docs/v2-acceptance on #112
 
 VERIFIED main 05c946caac1faaba432d3ad8fbf5332db7f5996c through #112. Its tree ccfc24e582727e1d62ce953cfd30428341b8aa4a matched the local rehearsal. Each merge had the approved head, expected parents, matching tree and unchanged remaining patches. The table records main push results in integration order.
