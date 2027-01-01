@@ -654,6 +654,75 @@ def extend_replay(runner, commands, document, prefix):
     print("Compiled-only restart extension: two correlated denials, three mutations rejected.")
 
 
+def check_delayed_vote(rows):
+    require(len(rows) == 11, "unexpected delayed vote schedule")
+    staged, failed, restarted, delayed, synced = rows[6:]
+    require([(r["node"], r["act"]) for r in rows[6:]] ==
+            [("c", name) for name in ("HandleRVReq", "PersistFailed", "Restart",
+                                      "HandleRVReq", "PersistCompleted")],
+            "missing crash boundary")
+    for sender, receiver, candidate, term in ((rows[1], delayed, "a", 1),
+                                               (rows[5], staged, "b", 2)):
+        # Request IDs can coincide across senders. Check the candidate too.
+        request = receiver["in"]
+        require(sender["node"] == candidate and request == {
+            "term": term, "candidate": candidate, "last_index": 0, "last_term": 0,
+            "request_id": request["request_id"]} and request["request_id"] > 0 and
+            [q for q in sender["effects"]["send"] if q["to"] == "c"] ==
+            [dict(request, kind="RVReq", to="c", positive=False)],
+            "delayed vote identity or freshness changed")
+        post = receiver["post"]
+        require((post["term"], post["votedFor"]) == (term, candidate) and
+                receiver["pending_after"] is not None, "vote not staged")
+    initial = staged["pre"]["durable"]
+    require((initial["term"], initial["votedFor"], initial["log"]) == (0, None, []) and
+            all(r["post"]["durable"] == initial and not r["effects"]["send"]
+                for r in rows[6:10]), "early vote or changed old disk")
+    require(failed["input_token"] == staged["pending_after"] and
+            failed["effects"]["halt"] and not failed["post"]["alive"] and
+            restarted["post"]["alive"] and restarted["pending_after"] is None and
+            (restarted["post"]["term"], restarted["post"]["votedFor"]) == (0, None),
+            "combined failure did not restore term zero")
+    disk = synced["post"]["durable"]
+    require(synced["input_token"] == delayed["pending_after"] and
+            synced["pending_after"] is None and
+            disk == dict(initial, term=1, votedFor="a") and
+            synced["effects"]["send"] == [
+                dict(kind="RVResp", positive=True, to="a", term=1,
+                     request_id=delayed["in"]["request_id"])],
+            "expected durable term-one grant to the delayed sender")
+
+
+def delayed_vote_replay(runner):
+    commands = ["timeout a", "complete a", "deliver a b RVReq", "complete b",
+                "timeout b", "complete b", "deliver b c RVReq", "fail c",
+                "restart c", "deliver a c RVReq", "complete c"]
+    result = subprocess.run([str(runner), "--replay-inputs"], input="\n".join(commands)+"\n",
+                            capture_output=True, text=True, timeout=30, check=False)
+    require(result.returncode == 0, "delayed vote replay failed: " + result.stderr.strip())
+    rows = [json.loads(line) for line in result.stdout.splitlines()]
+    check_delayed_vote(rows)
+    for field in ("term", "early", "sender", "id", "grant"):
+        changed = copy.deepcopy(rows)
+        reply = changed[-1]["effects"]["send"][0]
+        if field == "term":
+            changed[8]["post"]["durable"]["term"] = 2
+        elif field == "early":
+            changed[9]["effects"]["send"].append(reply)
+        elif field == "sender":
+            changed[9]["in"]["candidate"] = "b"
+        elif field == "id":
+            reply["request_id"] += 1
+        else:
+            reply["positive"] = False
+        try:
+            check_delayed_vote(changed)
+        except ProjectionMismatch:
+            continue
+        raise ProjectionMismatch(f"delayed vote mutation escaped: {field}")
+    print("Delayed term-one grant after failed combined write, five mutations rejected.")
+
+
 def main():
     if len(sys.argv) != 4:
         raise ProjectionMismatch("usage: split_fsync_relation.py RUNNER MODEL CONFIG")
@@ -670,6 +739,7 @@ def main():
     compare(document, rows)
     transitions = check_relation(document, rows)
     extend_replay(runner, commands, document, rows)
+    delayed_vote_replay(runner)
     handled_at = check_request_conservation(document, rows)
     request_mutations = check_request_conservation_mutations(document, rows)
     mutations = check_mutations(document, rows)

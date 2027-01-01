@@ -142,6 +142,25 @@ jobs:
           test "$result" = 12
           grep -Fq 'Invariant NoRestartCampaign is violated' "$log"
 
+      - name: Check delayed vote denial after a term-only fsync and restart
+        shell: bash
+        working-directory: formal/raft
+        run: |
+          set -euo pipefail
+          model=ChoreoRaftDelayedVote.tla
+          timeout 90s java -Xmx1g -jar "$RUNNER_TEMP/tla2tools.jar" \
+            -config DelayedVote.cfg -workers 2 "$model"
+          cfg="$RUNNER_TEMP/ReachDelayed.cfg"
+          cp DelayedVote.cfg "$cfg"
+          printf '\nINVARIANT NoDelayedDenial\n' >> "$cfg"
+          result=0
+          log="$RUNNER_TEMP/delayed-vote.txt"
+          timeout 90s java -Xmx1g -jar "$RUNNER_TEMP/tla2tools.jar" \
+            -config "$cfg" -workers 2 "$model" > "$log" 2>&1 || result=$?
+          cat "$log"
+          test "$result" = 12
+          grep -Fq 'Invariant NoDelayedDenial is violated' "$log"
+
       - name: Require both failed writes and third-peer quorum in one TLC behavior
         shell: bash
         working-directory: formal/raft

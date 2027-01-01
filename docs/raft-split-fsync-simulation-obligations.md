@@ -112,15 +112,42 @@ The difference in the retained term affects the next election. In both experimen
 
 The [compiled extension](../scripts/tests/test_tlc_dual_fault_split_fsync_relation.py) replays the unchanged compiled prefix, explicitly drops a delayed term-one request to the third peer and verifies request IDs on both denials. It rejects mutations to the term, response identity and grant. The original compiled schedule restarts the former leader earlier and delivers no inputs to it until after election. These are two bounded continuations, with different restart timing and different wire terms. Neither a common complete-state relation nor a common wire trace follows. This does not reproduce a physical disk failure.
 
+## Delayed vote after restart
+
+[DelayedVote](../formal/raft/ChoreoRaftDelayedVote.tla) isolates an empty-log
+case. A campaigns in term 1. B votes for A, then campaigns in term 2.
+C receives B's request before A's delayed request. Both are real messages
+from the timeout actions. B's response to A stays queued. The split model
+syncs term 2, stages the vote for B, then crashes retaining the pre-vote
+disk. After restart C processes A's original request.
+
+|Experiment at C|Recovered term and vote|Reply to A|Final term and vote|
+|---|---|---|---|
+|Split model, crash before vote sync|2, none|Deny in term 2|2, none|
+|Compiled core, failed combined callback|0, none|Grant in term 1 after sync|1, A|
+|DurableNode, injected before replacement|0, none|Grant in term 1 after sync|1, A|
+|DurableNode, injected after replacement|2, B|Deny in term 2|2, B|
+
+The [model workflow](../.github/workflows/raft-model.yml) checks the
+15-state path and separately requires a counterexample to NoDelayedDenial
+so an unreachable final step cannot pass silently. The [compiled replay](../scripts/tests/test_tlc_dual_fault_split_fsync_relation.py)
+checks both request identities, the failed callback, restart and outgoing
+grant. The [file test](../cpp-runtime/tests/unit/raft_durable_test.cpp)
+supplies the same two requests directly, closes and reopens the checkpoint
+before the delayed request and reopens again to verify the final vote.
+
+A failed callback alone cannot tell a caller whether replacement occurred.
+Even the two matching denials hide different durable votes. This example
+rules out equating all three recovery records. It does not show two votes
+in one term, a physical power cut, or how the production FileEngine would
+recover every write ordering. The pinned base model and runtime are unchanged.
+
 ## Next experiments
 
-1. Generate a TLC witness with a crash/restart *after* the term-only fsync
-   and before the vote fsync, then compare subsequent stale-term replies to
-   compiled restart behavior. A synthetic predicted reply is not evidence.
-2. Model a reviewed combined metadata-write action with explicit success
+1. Model a reviewed combined metadata-write action with explicit success
    and failure branches, keeping the original split-write model intact for
    differential analysis.
-3. Extend bounded two-term replication/handoff witnesses with network
+2. Extend bounded two-term replication/handoff witnesses with network
    delivery, duplicate/lost messages, and real storage reopen outcomes.
-4. Revisit the original snapshot and commit/apply mapping gaps before
+3. Revisit the original snapshot and commit/apply mapping gaps before
    claiming any general refinement.

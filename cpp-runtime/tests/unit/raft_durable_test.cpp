@@ -157,6 +157,49 @@ TEST(RaftDurableTest, FailureAfterReplaceIsAmbiguousButRecoveryUsesDisk) {
   std::filesystem::remove_all(path);
 }
 
+// Same delayed request as ChoreoRaftDelayedVote. Two candidates may reuse
+// a request ID. Neither fault releases a reply to b before the restart.
+TEST(RaftDurableTest, DelayedVoteAfterInterruptedFirstWriteDependsOnReplacement) {
+  const Config third{"c", {"a", "b"}};
+  for (const auto fault : {CheckpointFault::BeforeReplace, CheckpointFault::AfterReplace}) {
+    const bool replaced = fault == CheckpointFault::AfterReplace;
+    const auto path = fresh(replaced ? "delayed-after" : "delayed-before");
+    {
+      auto node = DurableNode::open(third, path, {.test_mode = true});
+      ASSERT_TRUE(node);
+      ASSERT_TRUE(node.value().inject_next_fault_for_test(fault));
+      const auto failed = node.value().dispatch(RecvRequestVote{RequestVote{2, "b", 0, 0, 2}});
+      ASSERT_TRUE(failed.error);
+      EXPECT_TRUE(failed.effects.halt);
+      EXPECT_TRUE(failed.effects.send_now.empty());
+      EXPECT_EQ(node.value().node().durable.term, 0u);
+      EXPECT_FALSE(node.value().node().durable.voted_for);
+    }
+    {
+      auto node = DurableNode::open(third, path);
+      ASSERT_TRUE(node);
+      EXPECT_EQ(node.value().disk().term, replaced ? 2u : 0u);
+      EXPECT_EQ(node.value().disk().voted_for,
+                replaced ? std::optional<std::string>{"b"} : std::nullopt);
+      const auto delayed = node.value().dispatch(RecvRequestVote{RequestVote{1, "a", 0, 0, 2}});
+      ASSERT_FALSE(delayed.error);
+      ASSERT_EQ(delayed.effects.send_now.size(), 1u);
+      const auto& out = delayed.effects.send_now.front();
+      EXPECT_EQ(out.to, "a");
+      const auto& reply = std::get<VoteReply>(out.message);
+      EXPECT_EQ(reply.voter, "c");
+      EXPECT_EQ(reply.request_id, 2u);
+      EXPECT_EQ(reply.term, replaced ? 2u : 1u);
+      EXPECT_EQ(reply.granted, !replaced);
+    }
+    auto recovered = DurableNode::open(third, path);
+    ASSERT_TRUE(recovered);
+    EXPECT_EQ(recovered.value().disk().term, replaced ? 2u : 1u);
+    EXPECT_EQ(recovered.value().disk().voted_for, std::optional<std::string>{replaced ? "b" : "a"});
+    std::filesystem::remove_all(path);
+  }
+}
+
 // A failed higher-term vote must recover from the actual filesystem boundary,
 // not from the in-memory staged vote. BeforeReplace leaves the old self-vote;
 // AfterReplace may durably contain the new vote without having sent a reply.
