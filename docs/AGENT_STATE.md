@@ -1,5 +1,18 @@
 # Agent progress ledger
 
+## Temporal retry boundary · tests/temporal-retry-boundary
+
+VERIFIED #117 at main 26d62e450e85bca9e05ed94dbdc348f41b7fb291. Parents 342c2c7 and ce45f91, tree 828b87ed9e8fe1b408c934c9fca947c8bb5e36e0. [Model](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563823) and [deployment](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563852) passed. [CI](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563885) passed on an unchanged rerun. No release.
+
+INCIDENT [First management run](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563885/job/164323890194) saw init attempt 2 at index 2 and add attempt 1 at index 4. Leader election reached commit 3. The fixture restored quorum on any retry but required add to retry. Replica agreement alone cannot establish Temporal recorded the first completion. The [unchanged rerun](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563885/job/164326559454) saw init attempt 1 and add attempt 2.
+
+TESTED three local live runs with the revised fixture. Stop the worker during the recorded delay after init, require a different pending CommitCue ID at attempt 2 or later before restoring quorum, then check both activity IDs and CheckRecovery against history. All three returned duplicate add at index 4 on attempt 2 and passed expiry at 260. The original receipt and minority assertions remain mandatory.
+
+**Next three actions**
+1. Inspect the revised recovery run on Linux and confirm activity IDs in the log.
+2. Recheck the integration tree and all workflows after separate approval.
+3. Keep the first failure attached to #117 even if subsequent runs pass.
+
 ## V2 integration through #115
 
 VERIFIED main 342c2c77256d015ba5947324a412141a6e0aa00d and tree 43249dc5f6d9283d50c47500a09390962514af43. Each merge matched the approved head and parent pair, the expected tree and all remaining patches. All five CI jobs passed per push. Legacy remains the default. No release was published.
