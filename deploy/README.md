@@ -40,6 +40,23 @@ CHOREO_DISPOSABLE_STACK=1 python3 deploy/preservation.py
 
 The test writes a choreography and restarts the named running containers in dependency order, including PostgreSQL and all three replicas. It keeps volumes and skips the one-shot schema and namespace jobs. It requires the original workflow result after restart, the original command index on retry in a second workflow, and agreement between a quorum read and all three replicas. A new election can append a no-op. The check allows that index change across restart and rejects a second mutation during retry. This exercise covers process restarts with retained volumes. Backup restoration, host loss and rolling upgrades remain separate tests.
 
+## Cold restore drill
+
+Use **only a new disposable Docker host**. The drill stops services, removes the original containers and recreates the stack on different volumes. Preserve all four original volumes. Run from the repository root immediately after the initial check on a fresh stack.
+
+```sh
+export COMPOSE_FILE=temporal/docker-compose.yml:deploy/stack.yml
+sh deploy/check.sh
+CHOREO_DISPOSABLE_STACK=1 CHOREO_RESTORE_DRILL=1 python3 deploy/preservation.py
+docker compose down
+```
+
+After the retained-volume test, the drill stops writers, replicas, Temporal and PostgreSQL in reverse dependency order. It requires a clean PostgreSQL exit, streams four offline archives into a temporary directory, and compares each archive with a separate newly populated volume before starting any service. It uses the original PostgreSQL image for GNU tar. A temporary Compose override binds the new volumes. The test inspects every mounted volume, retrieves both completed workflow results, retries the original operation under a fresh workflow ID and compares a quorum read with all three replicas.
+
+The override and the archives are temporary. Run the shutdown command even on failure. Do not run a normal Compose up against this drill or send new work to the restored stack. Normal startup selects the original volumes. The restored volumes carry the label `choreolog.restore=disposable` and remain on the disposable host. Archives contain the full database and replica files. They are never uploaded by this workflow.
+
+This tests one quiesced, same-host restore with unchanged images. It does not cover online backup, host loss, cross-version recovery, corruption during transfer, or reconciling later acknowledged writes against an older backup.
+
 ## Evidence for a release candidate
 
 Keep the commit SHA and the output of both checks. Compare the workflow ID, the original operation index, the retry index and all three hashes. The workflow result must remain retrievable after the PostgreSQL restart. A changed leader term or a higher commit index alone cannot establish that a command ran twice. The [acceptance matrix](../docs/product-status.md) describes the separate desktop and deployment checks.

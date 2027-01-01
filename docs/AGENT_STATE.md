@@ -1,5 +1,23 @@
 # Agent progress ledger
 
+## Verified integration through #119 · tests/offline-volume-restore
+
+VERIFIED main 25224f73d921f038dbb5af1b6b6aa1a7f368e915 and predicted tree 0ab63cc4d619a722e244279b2f3ac0cddb5a80b1. Both merges matched the approved parents and trees. The remaining #119 patch was unchanged after #118. No release or consensus default change.
+
+|PR|Approved head|Main|Push evidence|
+|---|---|---|---|
+|#118|e98ad3be9d262b42ce74f63f61d0148d70d84e35|dece6ae|[CI](https://github.com/Albert-bit07/Choreolog/actions/runs/53172392878) recorded init activity 1 before the interruption and observed add activity 2 retry without quorum. The duplicate returned index 4.|
+|#119|c727fdb8cea03dbd8c39aceaf3bfc84489c69afb|25224f7|[CI](https://github.com/Albert-bit07/Choreolog/actions/runs/53174855637) passed Linux and Windows 317 each and sanitizer 315. [TLC](https://github.com/Albert-bit07/Choreolog/actions/runs/53174855536) explored 15 states and separately reached the delayed denial.|
+
+The #117 retry failure remains recorded below. A local worker with an injected two-second delay returning the first receipt reproduced the attempt mismatch on the old fixture. The revised fixture passed with the same delay. The original CI timing is unknown. Matching denials still do not imply equal durable votes. Neither push triggered Compose.
+
+IN REVIEW the [cold restore drill](../deploy/README.md#cold-restore-drill) adds a separate four-volume restoration after the retained-volume check. Docker is unavailable on the local development host. Use the Deployment workflow for live evidence.
+
+**Next three actions**
+1. Verify archive comparisons, four new mounts, workflow history and quorum agreement on Linux.
+2. Check the exact integration tree and push workflows after separate merge approval.
+3. Keep same-host recovery distinct from physical power loss and from a cross-host disaster recovery exercise.
+
 ## Temporal retry boundary · tests/temporal-retry-boundary
 
 VERIFIED #117 at main 26d62e450e85bca9e05ed94dbdc348f41b7fb291. Parents 342c2c7 and ce45f91, tree 828b87ed9e8fe1b408c934c9fca947c8bb5e36e0. [Model](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563823) and [deployment](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563852) passed. [CI](https://github.com/Albert-bit07/Choreolog/actions/runs/53066563885) passed on an unchanged rerun. No release.
