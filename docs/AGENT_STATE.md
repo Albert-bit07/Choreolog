@@ -35,6 +35,15 @@ INCIDENT The [initial #115 sanitizer job](https://github.com/Albert-bit07/Choreo
 2. Compare the native captures and process samples with the [candidate criteria](product-status.md).
 3. Verify all triggered push workflows after separate merge approval. Keep the split-fsync limitations visible.
 
+## Delayed vote across restart · tests/delayed-vote-restart on #117
+
+TESTED the [delayed vote schedule](raft-split-fsync-simulation-obligations.md#delayed-vote-after-restart) on 26d62e4. TLC explored 15 states and reached the required denial in a separate run. Compiled replay granted in term 1 and rejected five corrupt traces. An injected checkpoint error before replacement recovered term zero. After replacement it recovered term 2 with a vote for B. A second reopen verified the final vote in each case. Local normal and sanitizer suites each passed 317/317. No production change or general refinement claim.
+
+**Next three actions**
+1. Require the model safety and reachability runs plus the compiled replay in CI.
+2. Verify both replacement cases on Windows and Linux before merge approval.
+3. Keep combined-write modeling separate from the original split specification.
+
 ## V2 acceptance review · docs/v2-acceptance on #112
 
 VERIFIED main 05c946caac1faaba432d3ad8fbf5332db7f5996c through #112. Its tree ccfc24e582727e1d62ce953cfd30428341b8aa4a matched the local rehearsal. Each merge had the approved head, expected parents, matching tree and unchanged remaining patches. The table records main push results in integration order.
